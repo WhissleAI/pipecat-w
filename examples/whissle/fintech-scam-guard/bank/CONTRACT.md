@@ -82,7 +82,7 @@ class LiveAssist:
 | `profile` | `{customer:{name, id, segment, member_since, preferred_name, risk_flags, notes}, accounts:[{label,type,currency,balance,last4}], cards:[{brand,kind,last4,status}], payees:[{label,name,relation}], recent:[transactions…], bank:{name,app}}` (local page only) |
 | `entities` | `{speaker, final, items:[Link…]}`; `start`/`end` are Arc stream word positions, matching `tags.tokens[i].start/end` |
 | `verify` | `Verification.snapshot()`: `{level, factors:[…], unlocks:["account"…], said_by_caller:[…]}` |
-| `assist` | `LiveAssist.observe(...)` |
-| `rag` | `{query_masked, intent, hits:[Hit…], gated: "verify the caller to open account documents" \| null}` |
+| `assist` | `LiveAssist(profile, screen).observe(...)`: `{speaker, screen, turn, now:{intent,act,emotion,valence: {tag,label,p,on,clear}}, topic, topic_label, topic_why:[…], trend:{summary, signals:[{id,text,why}], valence_neg:[…]}, suggestions:[{id,text,text_llm,why,priority}] (≤3), ms}`. `label` is null unless Arc's `on` is set or the tag is the clear top; `p` always present. Topics: lost_card, dispute, transfer, fees_limits, contact_change, scam_report, crisis, balance (balance and activity), other. Only `text` may quote a link `display`; `text_llm` and `why` are value-free. |
+| `rag` | `{query_masked, intent, hits:[Hit…], gated: "verify the caller to open account documents" \| null}`. A locked account hit has `snippet: ""` (title only) until verified. |
 
 Existing messages (`tags`, `meter`, `decision`, `guard`, `adapter`, `agent_action`, …) are unchanged.
