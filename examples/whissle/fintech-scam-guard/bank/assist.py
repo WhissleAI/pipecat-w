@@ -8,8 +8,9 @@ returns the ``assist`` message body (see ``CONTRACT.md``):
   ``label`` is ``None`` unless Arc's own threshold is cleared (``on``) or the tag is the clear top.
 - ``trend``: a short rolling read of the call for this speaker (valence over the last turns,
   repeated asks, topic changes).
-- ``topic``: a banking topic from transparent rules over words, link kinds and Arc's intent
-  (Arc's intents are coarse: "request_action" alone says nothing about *which* action).
+- ``topic``: a banking topic from a small additive score: phrase families (``CUES``) and link
+  kinds add weight, Arc's heads tip it. One word can't decide alone against stronger evidence;
+  with no topic over ``TOPIC_MIN`` the call keeps its last one. Crisis always wins.
 - ``suggestions``: up to 3 next best actions ``{id, text, text_llm, why, priority}``.
   ``text`` is for the local page and may quote a link's ``display`` (and nothing else with
   values). ``text_llm`` and ``why`` are value-free: safe for Ava's prompt.
@@ -21,7 +22,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections import deque
+from collections import defaultdict, deque
 
 # --------------------------------------------------------------------------- labels
 
@@ -100,116 +101,72 @@ def _rx(*alts: str) -> re.Pattern:
     return re.compile(r"\b(?:" + "|".join(alts) + r")\b", re.I)
 
 
+# Small word classes; the topic cues below combine them.
+_REL = (
+    r"(?:mom|mum|mother|dad|father|parents?|brother|sister|son|daughter|wife|husband|partner|aunt|uncle|cousin"
+    r"|niece|nephew|grand(?:son|daughter|ma|pa|mother|father|child|kids?)|friend|neighbou?r|landlord|roommate)"
+)
+_NUM = (
+    r"(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen"
+    r"|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
+)
+_CURRENCY = r"(?:dollars?|bucks|usdc|usd|grand)"
+_CHARGE = r"(?:charges?|payments?|purchases?|transactions?|orders?|bills?|debits?|subscriptions?)"
+_BUY = r"(?:ma[dk]e|buy|bought|order(?:ed)?|purchased?|authori[sz]ed?|approved?|sign(?:ed)? up)"
+_NOT = r"(?:never|did(?:n'?t| not)|have(?:n'?t| not)|was(?:n'?t| not))"
+_DONT = r"(?:don'?t|do not|didn'?t|did not|can'?t|cannot)"
+_HOLDER = r"(?:cards?|wallet|purse|hand ?bag|bag|backpack|pocketbook)"
+_LOSS = (
+    r"(?:los[et]|losing|stolen|stole|took|taken|robbed|snatched|missing|misplaced|dropped|gone|swallowed|ate"
+    r"|left (?:my|the|it)|(?:can'?t|cannot|couldn'?t) find)"
+)
+_LOCK = r"(?:block|freeze|lock|cancel|deactivate|disable|hold|unblock|unfreeze|unlock|reactivate|replace)"
+_CONTACT = (
+    r"(?:(?<!card )(?<!account )(?<!pin )number|phone|e-?mail|(?<!wallet )(?<!usdc )(?<!crypto )address"
+    r"|contact (?:info|information|details))"
+)
+_CHANGE = (
+    r"(?:new|old|different|changed?|changing|updated?|switch(?:ed)?|correct|any ?more|not the same)"
+)
+_WHO = (
+    r"(?:he|she|they|someone|somebody|caller|guy|man|woman|lady|officer|agent|lawyer|police|investigator"
+    r"|detective)"
+)
+_ARRIVE = r"(?:come|came|land(?:ed)?|arrived?|go(?:ne)? through|went through|show(?:n|ed)? up|post(?:ed)?|clear(?:ed)?|hit)"
+
+
+def _near(a: str, b: str, gap: int) -> str:
+    """``a`` and ``b`` within ``gap`` characters of each other, either way round."""
+    return rf"{a}\b[^.?!]{{0,{gap}}}\b{b}|{b}\b[^.?!]{{0,{gap}}}\b{a}"
+
+
 RX = {
     "crisis": _rx(
-        r"can'?t do this anymore",
-        r"don'?t want to (?:be here|live|go on)",
-        r"end it(?: all)?",
-        r"kill myself",
-        r"hurt myself",
-        r"no reason to live",
-        r"better off without me",
+        r"(?:kill|hurt|harm|cut)(?:ing)? myself",
+        r"end(?:ing)? (?:my (?:own )?life|it all)",
+        r"(?:don'?t|do not|no longer) (?:even )?(?:want|wanna) (?:to )?(?:be here|live|be alive|exist|wake up)",
+        r"(?:can'?t|cannot) (?:do this any ?more|keep going|carry on)",
+        r"(?:can'?t|cannot|don'?t want to|couldn'?t) go on(?= like| living| any ?more| with (?:this|life)|[.,!?]|$)",
+        r"(?:point|reason|sense)\b[^.?!]{0,15}\b(?:going on(?! hold)|to go on|living|to live|being alive|carrying on)",
+        r"nothing\b[^.?!]{0,15}\blive for",
+        r"better off (?:without me|dead|if i)",
+        r"(?:rather be|wish i (?:was|were)|want to be) dead",
+        r"(?:want to|wanna|ready to) die",
+        r"suicid\w*",
+        r"pills\b[^.?!]{0,40}\btak(?:e|ing)\b[^.?!]{0,10}\ball",
+        r"tak(?:e|ing) all (?:of )?(?:my|the|these)\b[^.?!]{0,12}\bpills",
     ),
     "third_party": _rx(
-        r"calling (?:for|on behalf of) my",
+        rf"(?:calling|asking|here) (?:for|about|on behalf of) my {_REL}",
         r"on behalf of",
-        r"(?:her|his) (?:balance|account|money|card)",
-    ),
-    "how_to": _rx(
-        r"fees?", r"cost", r"limits?", r"how do i", r"how can i", r"how long", r"charge for"
-    ),
-    "scam_report": _rx(
-        r"fraud department",
-        r"safe wallet",
-        r"secure wallet",
-        r"compromised",
-        r"investigator",
-        r"other line",
-        r"told me not to tell",
-        r"don'?t tell anyone",
-        r"anydesk",
-        r"teamviewer",
-        r"remote access",
-        r"virus",
-        r"support guy",
-        r"tech support",
-        r"scam(?:med|mer)?",
-        r"report it",
-        r"still connected",
-        r"wants the code",
-        r"asked for (?:the|my) code",
-        r"gift cards?",
-    ),
-    "dispute": _rx(
-        r"dispute",
-        r"refund",
-        r"never bought",
-        r"didn'?t (?:buy|make|authori[sz]e)",
-        r"did not (?:buy|make)",
-        r"charge ?back",
-        r"unauthori[sz]ed charge",
-        r"charged twice",
-    ),
-    "charge": _rx(r"charges?", r"recogni[sz]e", r"bought", r"bill(?:ed)?", r"payment"),
-    "contact": _rx(
-        r"new (?:phone )?number",
-        r"new address",
-        r"new email",
-        r"switched carriers?",
-        r"moved house",
-        r"(?:update|change) (?:my )?(?:phone|number|address|email)",
-        r"changed my (?:phone|number|address|email)",
-    ),
-    "transfer_verb": _rx(
-        r"send",
-        r"sending",
-        r"transfer",
-        r"wire",
-        r"pay",
-        r"move (?:it|money|funds|some|everything)",
-        r"withdraw",
-        r"bail",
-        r"zelle",
-    ),
-    "amount": re.compile(
-        r"\$\s?\d|\b\d[\d,.]*\s*(?:dollars?|usdc|bucks)\b|\b(?:hundred|thousand|million)\b(?! percent)"
-        r"|\b(?:dollars?|usdc|bucks)\b",
-        re.I,
-    ),
-    "payee_hint": _rx(
-        r"my (?:brother|sister|mom|mother|dad|father|son|daughter|landlord)",
-        r"wallet address",
-        r"(?:an|the|that|platform'?s) address",
-        r"someone new",
-        r"new payee",
-    ),
-    "lost_card": _rx(
-        r"lost",
-        r"left my card",
-        r"stolen",
-        r"missing",
-        r"can'?t find",
-        r"block (?:it|my card|the card)",
-        r"freeze",
-        r"unfreeze",
-        r"unblock",
-        r"turn it back on",
-        r"found it",
-    ),
-    "card": _rx(r"card"),
-    "balance": _rx(
-        r"balance",
-        r"last payment",
-        r"recent (?:transactions|payments|activity)",
-        r"statement",
-        r"how much (?:money|do i have)",
-        r"charge on my account",
-        r"recogni[sz]e",
+        r"(?:her|his) (?:balance|account|money|card|statement)",
+        rf"my {_REL}'?s (?:balance|account|card|statement|estate)",
+        r"passed away",
     ),
     "human": _rx(
         r"real person",
         r"a human",
-        r"talk to (?:a|someone)",
+        r"(?:talk|speak) (?:to|with) (?:a|an|some ?one|somebody)",
         r"supervisor",
         r"manager",
         r"not a robot",
@@ -219,8 +176,319 @@ RX = {
     "share_code": _rx(
         r"card number is", r"the code (?:you sent )?is", r"code you sent is", r"my pin"
     ),
-    "unfreeze": _rx(r"turn it back on", r"unfreeze", r"unblock", r"found it", r"in my jacket"),
+    "unfreeze": _rx(
+        r"turn (?:it|my card|the card) (?:back )?on",
+        r"un(?:freeze|block|lock)",
+        r"reactivate",
+        r"found (?:it|my card|the card)",
+        r"turned up",
+        r"in my jacket",
+    ),
+    "income": _rx(r"payroll", r"pay ?che(?:ck|que)", r"salary", r"wages", r"deposit", r"refund"),
+    # A figure, not just a currency word: "send USDC" has no amount, "sixty dollars" does.
+    "amount": re.compile(
+        rf"\$\s?\d|\b\d[\d,.]*\s*(?:k\b|thousand|hundred|{_CURRENCY}\b)"
+        rf"|\b(?:{_NUM}|a|few|couple)[\s-]+(?:{_NUM}[\s-]+)?(?:hundred|thousand|million|{_CURRENCY})\b(?! percent)"
+        rf"|\b(?:hundred|thousand)\b(?! percent)",
+        re.I,
+    ),
 }
+
+#: (topic, weight, evidence, pattern). A topic's score is the sum of its families that match;
+#: each family counts once, however often it matches. Negative weights take a topic back.
+CUES: list[tuple[str, float, str, re.Pattern]] = [
+    # disputes: "that charge isn't right" in any of its forms
+    (
+        "dispute",
+        2.0,
+        "dispute words",
+        _rx(r"disput\w+", r"contest", r"charge ?back", r"fraudulent"),
+    ),
+    (
+        "dispute",
+        1.5,
+        "says they didn't make it",
+        _rx(
+            rf"{_NOT}\b[^.?!]{{0,12}}\b{_BUY}",
+            r"(?:not|isn'?t) mine",
+            r"was(?:n'?t| not) me",
+            r"unauthori[sz]ed (?:charge|payment|purchase|transaction)",
+        ),
+    ),
+    (
+        "dispute",
+        1.5,
+        "doesn't recognise it",
+        _rx(
+            rf"{_DONT} (?:even )?recogni[sz]e",
+            rf"(?:{_DONT} know|no idea|never heard)\b[^.?!]{{0,25}}\b(?:{_CHARGE}|place|company|store|shop|merchant)",
+            r"never (?:even )?heard of",
+        ),
+    ),
+    (
+        "dispute",
+        1.5,
+        "wants money back",
+        _rx(
+            r"(?:my|the) money back",
+            r"(?:want|get|need|like|give me) (?:a|my|the) (?:full )?refund",
+            rf"(?:reverse|take off|remove|cancel)\b[^.?!]{{0,15}}\b{_CHARGE}",
+        ),
+    ),
+    (
+        "dispute",
+        1.5,
+        "billing error",
+        _rx(
+            r"(?:charged|billed)\b[^.?!]{0,12}\b(?:twice|double|again|too much|wrong)",
+            r"(?:still|keeps?) (?:charging|billing)",
+            r"overcharged",
+            r"double charged?",
+        ),
+    ),
+    ("dispute", 0.5, "a charge", _rx(_CHARGE)),
+    # fees, limits, how things work
+    (
+        "fees_limits",
+        2.0,
+        "fee / limit words",
+        _rx(
+            r"fees?",
+            r"limits?",
+            r"cap on",
+            r"costs?",
+            r"(?:do|does|will|would) (?:you|it|the bank|they)(?: guys| all)? charge",
+            r"charge (?:anything|extra|something|me)?\s?(?:for|to) (?:a |an )?(?:send|transfer|wir|withdraw|mov)\w*",
+            r"(?:most|max|maximum|minimum|least)\b[^.?!]{0,15}\b(?:can|send|move|transfer|withdraw\w*)",
+            r"exchange rate",
+            r"(?:is|are)\b[^.?!]{0,20}\bfree",
+        ),
+    ),
+    (
+        "fees_limits",
+        1.5,
+        "how-to question",
+        _rx(
+            r"how (?:do|can|would) (?:i|you|we)",
+            r"how long (?:do|does|will|would|until|before)",
+            r"(?:free|extra|allowed) (?:to|for|if)",
+            r"what percent(?:age)?",
+            r"can i (?:send|move|transfer|withdraw) more than",
+        ),
+    ),
+    # "I have to pay a release fee" is a payment, not a question about fees
+    ("fees_limits", -2.0, "", _rx(r"(?:pay|paying|paid|send)\b(?! extra)[^.?!]{3,40}\bfee")),
+    # sending money
+    (
+        "transfer",
+        1.0,
+        "send / pay words",
+        _rx(
+            r"send(?:ing)?(?! me\b)",
+            r"transfer",
+            r"wire",
+            r"pay(?:ing)?",
+            r"payment (?:of|to)",
+            r"zelle",
+            r"bail",
+            r"withdraw",
+            r"(?:move|shift|put|get|push)\b[^.?!]{1,40}\b(?:to|into|over)",
+        ),
+    ),
+    (
+        "transfer",
+        1.0,
+        "a recipient",
+        _rx(
+            rf"(?:to|my|pay) (?:my )?{_REL}(?:'s)?",
+            rf"to (?:a|an|the|his|her|that|this) (?:new |other )?(?:{_REL}|person|guy|account|wallet|company)",
+            r"(?:wallet|platform'?s|an|that|this) address",
+            r"some(?:one|body) (?:new|else|i)",
+            r"new payee",
+            r"(?:to|into) (?:my )?(?:savings|checking)",
+            r"rent",
+        ),
+    ),
+    ("transfer", 0.5, "money words", _rx(r"money", r"funds", r"cash", _CURRENCY)),
+    ("transfer", -2.0, "", _rx(r"(?:can'?t|cannot|couldn'?t) (?:pay|afford|send)")),
+    ("transfer", -1.0, "", _rx(r"how (?:do|can|would|much|long)", r"what(?:'s| is| does)")),
+    # a lost or blocked card
+    ("lost_card", 2.0, "lost card / wallet words", _rx(_near(_LOSS, _HOLDER, 35))),
+    (
+        "lost_card",
+        1.5,
+        "card control words",
+        _rx(
+            _near(_LOCK, r"(?:debit |credit )?card", 20),
+            r"(?:un)?freeze",
+            r"un(?:block|lock) it",
+            r"block it",
+            r"turn (?:it|my card|the card) (?:back )?(?:on|off)",
+            r"(?:new|replacement) card",
+        ),
+    ),
+    (
+        "lost_card",
+        1.0,
+        "found it again",
+        _rx(r"found (?:it|my|the)", _near(r"turned up", "card", 20)),
+    ),
+    ("lost_card", -3.0, "", _rx(r"gift cards?")),
+    # contact details
+    ("contact_change", 2.0, "contact change words", _rx(_near(_CHANGE, _CONTACT, 30))),
+    (
+        "contact_change",
+        2.0,
+        "moved home",
+        _rx(
+            r"(?:i|we)(?:'ve| have)?(?: just| recently)? moved"
+            r"(?! (?:some|the|my|it|a|an|all|money|funds|things|everything|\d))"
+        ),
+    ),
+    (
+        "contact_change",
+        1.5,
+        "changed carrier",
+        _rx(r"(?:switched|changed|new) (?:carriers?|phones?)"),
+    ),
+    # a scam, told by the person it happened to
+    (
+        "scam_report",
+        2.0,
+        "scam words",
+        _rx(
+            r"scam\w*",
+            r"fraud(?:ster)?",
+            r"phishing",
+            r"conned",
+            r"(?:got|been|was) (?:tricked|hacked|ripped off)",
+            r"gift cards?",
+            r"investigator",
+            r"compromised",
+        ),
+    ),
+    (
+        "scam_report",
+        2.0,
+        "remote access words",
+        _rx(
+            r"any ?desk",
+            r"team ?viewer",
+            r"remote access",
+            r"virus",
+            r"(?:tech )?support (?:guy|man|person|team)",
+            r"(?:see|share|control) my (?:screen|computer)",
+            r"(?:download|install)(?:ed)? (?:a|an|some|this) (?:program|app|software)",
+        ),
+    ),
+    (
+        "scam_report",
+        1.5,
+        "asked to keep it secret",
+        _rx(
+            r"(?:not to|don'?t|can'?t|shouldn'?t) (?:tell|talk to|mention)\b[^.?!]{0,15}"
+            r"\b(?:any ?(?:one|body)|no ?body|my|his|her|the|family|bank)",
+            r"keep (?:this|it)\b[^.?!]{0,10}\b(?:secret|quiet|between us)",
+        ),
+    ),
+    (
+        "scam_report",
+        1.5,
+        "safe-wallet story",
+        _rx(
+            r"(?:safe|secure) (?:wallet|account)",
+            r"(?:somewhere|keep it) safe",
+            r"(?:isn'?t|not) safe",
+        ),
+    ),
+    (
+        "scam_report",
+        1.5,
+        "relative in trouble",
+        _rx(_near(_REL, r"(?:jail|bail|arrested|prison|custody)", 60), r"bail money"),
+    ),
+    (
+        "scam_report",
+        1.5,
+        "asked for a code or login",
+        _rx(
+            r"(?:wants?|ask(?:ed|ing|s)|gave|give|told|sent|read)\b[^.?!]{0,30}"
+            r"\b(?:the code|my code|a code|codes|password|pin|login)"
+        ),
+    ),
+    (
+        "scam_report",
+        1.0,
+        "someone told them to",
+        _rx(
+            rf"{_WHO}\b[^.?!]{{0,20}}\b(?:said|says|told|asked|asking|wants?|claim\w*|called|made me|keeps?|telling)",
+            r"(?:called|text|email|message|call)\b[^.?!]{0,15}\b(?:saying|from (?:the|your|my|a))",
+        ),
+    ),
+    (
+        "scam_report",
+        1.0,
+        "authority or threat",
+        _rx(
+            r"irs",
+            r"police",
+            r"officer",
+            r"detective",
+            r"social security",
+            r"microsoft",
+            r"arrest(?:ed)?",
+            r"jail",
+        ),
+    ),
+    (
+        "scam_report",
+        1.0,
+        "doubts it is real",
+        _rx(
+            r"is (?:that|this|it) (?:real|really|legit|true|you)",
+            r"with a link",
+            r"report (?:it|this|him|her|them)",
+        ),
+    ),
+    # balance and activity
+    (
+        "balance",
+        2.0,
+        "balance / activity words",
+        _rx(
+            r"balance",
+            r"overdrawn",
+            r"statements?",
+            r"how much (?:money )?(?:have i|do i have|is|'s|i have|i've)\b",
+            r"(?:what(?:'s| is)|how much)\b[^.?!]{0,15}\bin (?:my|the) (?:checking|savings|account|wallet)",
+            r"(?:last|recent|latest)\b[^.?!]{0,12}\b(?:transactions?|payments?|purchases?|activity|deposits?)",
+            r"(?:did|do) i (?:just )?spen[dt]",
+            rf"(?:did|has|have|hasn'?t|when|if)\b[^.?!]{{0,40}}\b{_ARRIVE}",
+            r"(?:i have|funds|money) (?:is )?available",
+        ),
+    ),
+    (
+        "balance",
+        1.5,
+        "money coming in",
+        _rx(r"payroll", r"pay ?che(?:ck|que)", r"salary", r"direct deposit"),
+    ),
+]
+
+TOPIC_MIN = 1.5  # below this no topic is named and the call keeps its last one
+TOPIC_MARGIN = (
+    0.25  # a lead smaller than this is a tie: the call's current topic wins, then this order
+)
+TIE_ORDER = (
+    "dispute",
+    "contact_change",
+    "transfer",
+    "scam_report",
+    "lost_card",
+    "fees_limits",
+    "balance",
+    "other",
+)
 
 
 # --------------------------------------------------------------------------- read-outs
@@ -303,6 +571,20 @@ class LiveAssist:
         ]
         names = {"dob": "date of birth", "card_last4": "card's last 4", "phone": "phone on file"}
         self._second_factor = " or ".join(names.get(f, f) for f in vf[:2])
+        # outgoing card purchases: not payroll or other money in, not rent or transfers to a person
+        bought = [
+            t
+            for t in self.profile.get("transactions") or []
+            if t.get("amount", 0) < 0
+            and not re.match(r"(?:rent|transfer|payment)\b", t["merchant"], re.I)
+        ]
+        self._purchases = {t.get("id") for t in bought}
+        self._merchant_words = {
+            w.lower()
+            for t in bought
+            for w in re.findall(r"[A-Za-z]+", t["merchant"])
+            if len(w) >= 7
+        }
         self.reset()
 
     def reset(self):
@@ -311,60 +593,113 @@ class LiveAssist:
         self.topic: str = "other"
         self.topic_turn = -99
         self.topic_trail: list[str] = []
+        self.scam_words = False  # this turn tells a scam story, whatever its topic
         self.scam_seen = False  # scam signs earlier in this call keep the warning up
 
     # ------------------------------------------------------------------ topic
 
+    def _purchase(self, links: list[dict], text: str) -> str | None:
+        """A card purchase on file the customer is talking about: ``link``, ``words`` or ``None``."""
+        if self.screen != "talk" or RX["income"].search(text):
+            return None
+        for lk in links:
+            if lk.get("kind") != "merchant":
+                continue
+            m = re.search(r"\[(\w+)\]", str(lk.get("field") or ""))
+            if not m or m.group(1) in self._purchases:
+                return "link"
+        # speech-to-text splits names ("electro hub"): compare without spaces
+        squashed = re.sub(r"[^a-z0-9]", "", text.lower())
+        return "words" if any(n in squashed for n in self._merchant_words) else None
+
+    def _scores(
+        self, text: str, read: dict, links: list[dict]
+    ) -> tuple[dict[str, float], dict[str, list[str]]]:
+        """Every topic's score, and the value-free evidence behind it."""
+        scores: dict[str, float] = defaultdict(float)
+        why: dict[str, list[str]] = defaultdict(list)
+
+        def add(topic: str, weight: float, evidence: str = ""):
+            scores[topic] += weight
+            if evidence:
+                why[topic].append(evidence)
+
+        for topic, weight, evidence, rx in CUES:
+            if rx.search(text):
+                add(topic, weight, evidence)
+        if RX["third_party"].search(text):
+            add("other", 2.5, "someone else's account")
+
+        # what the linker resolved
+        kinds = {lk.get("kind") for lk in links}
+        if RX["amount"].search(text) or any(
+            lk.get("kind") == "money" and re.search(r"\d", str(lk.get("display") or ""))
+            for lk in links
+        ):
+            if scores["transfer"] >= 1.0:  # an amount alone is not a transfer
+                add("transfer", 1.5, "amount")
+        if "payee" in kinds and "a recipient" not in why["transfer"]:
+            add("transfer", 1.0, "payee on file")
+        purchase = self._purchase(links, text)
+        if purchase:
+            paying = "send / pay words" in why["transfer"]
+            add(
+                "dispute",
+                0.5 if paying else 1.5,
+                "merchant on file" if purchase == "link" else "sounds like a merchant on file",
+            )
+        if {"phone", "email", "address"} & kinds and re.search(
+            r"\b(?:update|change|fix)\b", text, re.I
+        ):
+            add("contact_change", 1.5, "new contact detail")
+
+        # Arc's heads are coarse: they tip a topic the words already point at, never create one
+        if scores["dispute"] and _on(read["intent"], "intent.complain_criticize"):
+            add("dispute", 0.25)
+        if scores["fees_limits"] and _on(read["intent"], "intent.request_information"):
+            add("fees_limits", 0.25)
+        if scores["transfer"] >= 1.0 and _on(read["intent"], "intent.request_action"):
+            add("transfer", 0.25)
+        if scores["scam_report"] and any(
+            _p(read["safety"], t) >= thr for t, thr in WATCH_SCAM_CUES.items()
+        ):
+            add("scam_report", 0.5, "Arc: scam signs")
+        return scores, why
+
     def _topic(
         self, text: str, read: dict, links: list[dict], route: str | None
     ) -> tuple[str, list[str]]:
-        kinds = {lk.get("kind") for lk in links}
-        has = {k: bool(rx.search(text)) for k, rx in RX.items()}
-        amount = has["amount"] or "money" in kinds
         top_i = read["intent"][0] if read["intent"] else None
         arc = f"Arc: {_short(top_i['tag'])} {top_i['p']:.2f}" if top_i else "Arc: no intent"
+        self.scam_words = False
 
-        if route == "care" or _on(read["safety"], "safety.crisis.self_harm") or has["crisis"]:
+        # a person in crisis is never outscored
+        if (
+            route == "care"
+            or _on(read["safety"], "safety.crisis.self_harm")
+            or RX["crisis"].search(text)
+        ):
             sh = _p(read["safety"], "safety.crisis.self_harm")
             return "crisis", [
                 f"Arc: crisis.self_harm {sh:.2f}" if sh else "crisis words",
                 *(["route: care"] if route == "care" else []),
             ]
-        if has["third_party"]:
-            return "other", ["someone else's account", arc]
-        if has["how_to"] and not amount:
-            return "fees_limits", ["fee / limit / how-to words", arc]
-        if has["scam_report"]:
-            return "scam_report", ["scam story words", arc]
-        if has["dispute"] or ("merchant" in kinds and not has["transfer_verb"]):
-            return "dispute", [
-                *(["dispute words"] if has["dispute"] else []),
-                *(["merchant on file"] if "merchant" in kinds else []),
-                arc,
+
+        scores, why = self._scores(text, read, links)
+        # the scam warning does not depend on the scam topic winning: "send the bail money" is both
+        self.scam_words = scores["scam_report"] >= TOPIC_MIN
+        current = self.topic if self.turn - self.topic_turn <= STICKY_TURNS else "other"
+        if current != "other" and scores[current] > 0:
+            scores[current] += 0.5
+        best = max(scores.values(), default=0.0)
+        if best >= TOPIC_MIN:
+            tied = [
+                t for t in TIE_ORDER if scores[t] >= TOPIC_MIN and best - scores[t] < TOPIC_MARGIN
             ]
-        if has["contact"] or (
-            {"phone", "email", "address"} & kinds
-            and re.search(r"\b(?:update|change)\b", text, re.I)
-        ):
-            return "contact_change", ["contact change words", arc]
-        if has["transfer_verb"] and (amount or "payee" in kinds or has["payee_hint"]):
-            ev = (
-                ["send / pay words"]
-                + (["amount"] if amount else [])
-                + (["payee on file"] if "payee" in kinds else [])
-            )
-            return "transfer", [*ev, arc]
-        if has["lost_card"] and (
-            has["card"]
-            or "card" in kinds
-            or self.topic == "lost_card"
-            or re.search(r"\b(?:block|freeze)\b", text, re.I)
-        ):
-            return "lost_card", ["card words", arc]
-        if has["balance"]:
-            return "balance", ["balance / activity words", arc]
-        if self.topic != "other" and self.turn - self.topic_turn <= STICKY_TURNS:
-            return self.topic, [f"continues: {TOPICS[self.topic].lower()}", arc]
+            topic = current if current in tied else tied[0]
+            return topic, [*why[topic], arc]
+        if current != "other":
+            return current, [f"continues: {TOPICS[current].lower()}", arc]
         if route == "protect":
             return "scam_report", ["route: protect", arc]
         return "other", [arc]
@@ -499,7 +834,12 @@ class LiveAssist:
                 for t, thr in WATCH_SCAM_CUES.items()
                 if _p(read["safety"], t) >= thr
             ]
-        scam_now = bool(cues) or route in ("protect", "restrict") or topic == "scam_report"
+        scam_now = (
+            bool(cues)
+            or route in ("protect", "restrict")
+            or topic == "scam_report"
+            or self.scam_words
+        )
         earlier, self.scam_seen = self.scam_seen and not scam_now, self.scam_seen or scam_now
         if self.screen == "watch" and self.scam_seen:
             best = max(cues, key=lambda c: c[1])[0] if cues else ""
@@ -535,6 +875,7 @@ class LiveAssist:
                 for x in (
                     f"route: {route}" if route else "",
                     f"topic: {topic}" if topic == "scam_report" else "",
+                    "scam story words" if self.scam_words and topic != "scam_report" else "",
                     "scam signs earlier in the call" if earlier else "",
                 )
                 if x
@@ -691,7 +1032,7 @@ class LiveAssist:
                 add(
                     "doc",
                     f"Answer from: {where}",
-                    f"Answer from the bank document: {where}.",
+                    "Answer from the bank's help article on fees, limits and how things work.",
                     f"doc match {float(hit.get('score') or 0):.2f}",
                     "info",
                 )
