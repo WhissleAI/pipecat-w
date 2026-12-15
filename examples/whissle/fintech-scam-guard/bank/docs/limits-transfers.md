@@ -2,14 +2,14 @@
 id: limits-transfers
 title: Daily limits on transfers and withdrawals
 scope: general
-tags: [limits, daily limit, transfers, maximum, premier, standard]
+tags: [limits, daily limit, transfers, maximum amount, most I can send]
+asks: What's the maximum I can transfer? | How much can I send in a day? | Can I take out more cash from the ATM?
 ---
 # Daily limits on transfers and withdrawals
 
 ## How much you can send a day
-Transfers to saved payees are limited per calendar day (Eastern time):
-- Standard customers: up to $5,000 a day.
-- Premier customers: up to $10,000 a day.
+You can send up to $10,000 per calendar day (Eastern time) to saved payees. Some plans have a lower
+limit; yours is shown in the app under Limits.
 
 A transfer over your limit is refused, on a call and in the app. Limits are not raised over the
 phone; a specialist can review a one-off higher limit with you in a branch video call.

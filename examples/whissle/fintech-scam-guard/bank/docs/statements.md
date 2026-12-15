@@ -3,6 +3,7 @@ id: statements
 title: Statements and transaction history
 scope: general
 tags: [statement, transaction history, recent transactions, monthly statement, pdf, records, tax]
+asks: Where can I see my statements? | I need a record of my transactions for taxes | What were my last few transactions?
 ---
 # Statements and transaction history
 

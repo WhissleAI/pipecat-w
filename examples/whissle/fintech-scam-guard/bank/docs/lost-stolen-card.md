@@ -3,6 +3,7 @@ id: lost-stolen-card
 title: Lost or stolen card
 scope: general
 tags: [lost card, stolen card, missing, left my card, replacement card]
+asks: I lost my card | My wallet was stolen with my card in it | How long does a replacement card take?
 ---
 # Lost or stolen card
 

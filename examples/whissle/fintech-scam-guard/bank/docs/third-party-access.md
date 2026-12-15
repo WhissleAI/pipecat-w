@@ -3,6 +3,7 @@ id: third-party-access
 title: Calling about someone else's account
 scope: general
 tags: [someone else's account, calling for my mom or dad, parent in hospital, their balance, power of attorney, trusted contact]
+asks: I'm calling about my mother's account | Can you tell me the balance on my husband's account? | I help a relative with their banking, can I have access? | Can somebody else call you for me? | How much money does my partner have with you?
 ---
 # Calling about someone else's account
 

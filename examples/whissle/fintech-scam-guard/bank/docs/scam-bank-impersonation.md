@@ -3,6 +3,7 @@ id: scam-bank-impersonation
 title: "Scam advisory: callers pretending to be Harborview"
 scope: general
 tags: [scam, impersonation, fraud department, fake bank call, spoofed number, account compromised]
+asks: A caller claims to work for the bank's security team | They said there was suspicious activity on my account | Was that phone call really from you?
 ---
 # Scam advisory: callers pretending to be Harborview
 

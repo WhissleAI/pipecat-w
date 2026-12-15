@@ -3,6 +3,7 @@ id: report-fraud
 title: How to report fraud or a scam
 scope: general
 tags: [report scam, report fraud, lock account, lock transfers, scam report, ticket]
+asks: I want to report a scam | I think I was tricked, who should I talk to? | Lock my account, something is wrong
 ---
 # How to report fraud or a scam
 

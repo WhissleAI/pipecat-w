@@ -3,6 +3,7 @@ id: fees-transfers
 title: Fees for sending and receiving money
 scope: general
 tags: [fees, transfers, wallet, usdc, withdrawals, cost]
+asks: How much does it cost to make a transfer? | Is there a fee to withdraw to my bank? | Do you charge for payments?
 ---
 # Fees for sending and receiving money
 

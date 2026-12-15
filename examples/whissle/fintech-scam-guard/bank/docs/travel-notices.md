@@ -3,12 +3,13 @@ id: travel-notices
 title: Using your card when you travel
 scope: general
 tags: [travel, abroad, overseas, travel notice, foreign transaction, vacation, trip]
+asks: Can I use my card in another country? | I'm travelling abroad soon | What does it cost to use my card overseas?
 ---
 # Using your card when you travel
 
 ## No travel notice needed
-You don't need to tell us before you travel. Your Harborview debit card works abroad wherever Visa
-is accepted, and our fraud checks use your phone's location if you turn on location alerts in the
+You don't need to tell us before you travel. Your Harborview debit card works abroad wherever the
+card network is accepted, and our fraud checks use your phone's location if you turn on location alerts in the
 app.
 
 ## Fees abroad

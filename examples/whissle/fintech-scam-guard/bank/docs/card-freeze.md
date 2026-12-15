@@ -3,6 +3,7 @@ id: card-freeze
 title: Freezing and unfreezing your card
 scope: general
 tags: [freeze, unfreeze, block card, turn card back on, card lock]
+asks: Block my card for the moment | How do I unfreeze my card? | I have my card again, please unlock it
 ---
 # Freezing and unfreezing your card
 

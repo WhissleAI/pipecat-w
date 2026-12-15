@@ -3,6 +3,7 @@ id: account-closure
 title: Closing your account
 scope: general
 tags: [close account, cancel, leave the bank, account closure, withdraw balance]
+asks: How do I close my account? | I'd like to leave the bank | Cancel my account for good
 ---
 # Closing your account
 

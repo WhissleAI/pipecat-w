@@ -3,6 +3,7 @@ id: scam-tech-support
 title: "Scam advisory: fake tech support and remote access"
 scope: general
 tags: [scam, tech support, virus, remote access, anydesk, teamviewer, computer, screen sharing]
+asks: Someone is controlling my computer remotely | A popup told me to call a number because of a virus | A technician wants me to log in to my bank while he watches
 ---
 # Scam advisory: fake tech support and remote access
 
@@ -18,4 +19,4 @@ and then to log in to your wallet "so they can check it's safe". With access, th
 4. Call us or ask Ava: we will freeze your card, report the scam and lock transfers for 24 hours.
 5. Change your Harborview password from a different device.
 
-Real support companies do not call you out of the blue, and Harborview never needs to see your screen.
+Real support companies do not call you unasked, and Harborview never needs to see your screen.

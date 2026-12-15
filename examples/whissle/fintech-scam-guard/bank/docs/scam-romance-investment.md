@@ -3,6 +3,7 @@ id: scam-romance-investment
 title: "Scam advisory: romance and investment scams"
 scope: general
 tags: [scam, romance, met someone online, investment platform, crypto profits, release fee, pay to withdraw]
+asks: Someone I'm dating online wants me to invest | The trading platform wants a tax or fee before I can take out my profits | My online investment made huge gains
 ---
 # Scam advisory: romance and investment scams
 

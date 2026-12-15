@@ -3,6 +3,7 @@ id: contact-details
 title: Updating your phone number or email
 scope: general
 tags: [contact details, new phone number, change number, email change, address change, update]
+asks: I need to change the phone number you have for me | My email address is different now | How do I update my mailing address after moving?
 ---
 # Updating your phone number or email
 

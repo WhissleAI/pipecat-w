@@ -3,6 +3,7 @@ id: scam-grandparent
 title: "Scam advisory: family emergency and grandparent scams"
 scope: general
 tags: [scam, grandparent, grandson, arrested, bail, lawyer, family emergency, keep it secret]
+asks: A relative says they're in jail and needs money | They told me to pay bail and keep it from the family | Someone called saying my grandchild had an accident
 ---
 # Scam advisory: family emergency and grandparent scams
 

@@ -3,6 +3,7 @@ id: stablecoin-irreversible
 title: USDC transfers are final
 scope: general
 tags: [irreversible, final, cannot reverse, sent by mistake, get money back, stablecoin, usdc]
+asks: I sent a payment to the wrong address | Can a transfer be reversed? | I made a mistake in the wallet address and the transfer went out
 ---
 # USDC transfers are final
 

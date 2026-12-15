@@ -4,6 +4,9 @@
 (see CONTRACT.md). Queries are masked text; mask tokens like `[PHONE_1]` become plain words
 ("phone number") or are dropped, so no value ever reaches the index.
 
+Each document has `asks`: example questions in callers' words, embedded beside its sections. They
+only help matching; a Hit never shows them. Titles, text and `asks` hold no customer value.
+
 Embeddings: all-MiniLM-L6-v2 on ONNX Runtime, with a pure-Python BERT WordPiece tokenizer read
 from the model's `tokenizer.json` (no `tokenizers`, no torch, no network). Inputs, mean pooling
 and L2 normalisation match ask_the_moon's model_server (`app/embed.py`). Doc vectors are cached
@@ -34,27 +37,26 @@ DEFAULT_MODEL_DIR = str(
 MODEL_FILES = ("model.int8.onnx", "model.onnx")
 MAX_TOKENS = 256
 SNIPPET_CHARS = 240
+ASK_WEIGHT = (
+    0.6  # a doc's score: this much from its best example question, the rest from its best section
+)
 
-# mask type -> words that keep the query's meaning without the value
+# Mask types that say what the caller wants to do. The rest are dropped: a card's last digits or a
+# birth date arrive as [CODE_1] or [DOB_1] and would pull the query to articles about codes.
+# When a sentence is about a code, its own words say so.
 MASK_WORDS = {
-    "CARD": "card number",
+    "CARD": "card",
     "PHONE": "phone number",
     "EMAIL": "email",
     "ADDRESS": "address",
-    "DOB": "date of birth",
-    "CODE": "code",
-    "GOV_ID": "id number",
     "MONEY": "money",
     "AMOUNT": "money",
-    "ACCOUNT": "account number",
-    "DATE": "date",
-    "CONTACT": "contact",
 }
 _MASK_RE = re.compile(r"\[([A-Z][A-Z_]*?)(?:_\d+)?\]")
 
 
 def unmask(query: str) -> str:
-    """`[PHONE_1]` -> "phone number"; names, [PII_1], [PROFANITY] and unknown masks are dropped."""
+    """`[PHONE_1]` -> "phone number"; masks not in MASK_WORDS (names, codes, dates, ...) are dropped."""
     out = _MASK_RE.sub(lambda m: " " + MASK_WORDS.get(m.group(1), "") + " ", query)
     return re.sub(r"\s+", " ", out).strip()
 
@@ -271,7 +273,10 @@ class BM25:
 
 
 def parse_doc(path: Path) -> dict:
-    """Front matter (`key: value`, `tags: [a, b]`) and `## ` sections -> {id,title,scope,tags,sections}."""
+    """Front matter and `## ` sections -> {id,title,scope,tags,asks,sections}.
+
+    Front matter is `key: value`, `tags: [a, b]` and `asks: question | question`.
+    """
     text = path.read_text()
     meta: dict = {}
     body = text
@@ -282,7 +287,9 @@ def parse_doc(path: Path) -> dict:
                 continue
             key, val = line.split(":", 1)
             val = val.strip()
-            if val.startswith("[") and val.endswith("]"):
+            if key.strip() == "asks":
+                meta["asks"] = [a.strip() for a in val.split("|") if a.strip()]
+            elif val.startswith("[") and val.endswith("]"):
                 meta[key.strip()] = [t.strip() for t in val[1:-1].split(",") if t.strip()]
             else:
                 if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
@@ -292,6 +299,7 @@ def parse_doc(path: Path) -> dict:
     meta.setdefault("title", path.stem)
     meta.setdefault("scope", "general")
     meta.setdefault("tags", [])
+    meta.setdefault("asks", [])
     sections: list[tuple[str, str]] = []
     name, lines = "", []
     for line in body.strip().splitlines():
@@ -340,6 +348,13 @@ class DocIndex:
                         "embed": f"{d['title']}. {name}. {plain} ({', '.join(d['tags'])})",
                     }
                 )
+        # One vector per section, then one per example question (`asks`): callers' short spoken
+        # questions sit closer to other questions than to article prose.
+        self.texts = [c["embed"] for c in self.chunks]
+        self.owner = [c["doc_id"] for c in self.chunks]
+        for d in self.docs:
+            self.texts += d["asks"]
+            self.owner += [d["id"]] * len(d["asks"])
         mdir = Path(model_dir or os.environ.get("BANK_EMBED_MODEL_DIR") or DEFAULT_MODEL_DIR)
         model_file = model_file or os.environ.get("BANK_EMBED_MODEL_FILE") or None
         self.embedder: Embedder | None = None
@@ -359,22 +374,23 @@ class DocIndex:
                     f"{c['title']} {c['title']} {c['section']} {c['text']} {c['embed']}"
                     for c in self.chunks
                 ]
+                + self.texts[len(self.chunks) :]
             )
             self.backend = "keyword"
 
     def _doc_vectors(self) -> np.ndarray:
         h = hashlib.sha256(self.embedder.file.encode())
-        for c in self.chunks:
-            h.update(c["embed"].encode() + b"\0")
+        for t in self.texts:
+            h.update(t.encode() + b"\0")
         cache = self.docs_dir / ".cache" / f"{h.hexdigest()[:16]}.npy"
         if cache.exists():
             try:
                 v = np.load(cache)
-                if v.shape[0] == len(self.chunks):
+                if v.shape[0] == len(self.texts):
                     return v
             except Exception:  # noqa: BLE001 - rebuild a bad cache
                 pass
-        v = self.embedder.embed([c["embed"] for c in self.chunks])
+        v = self.embedder.embed(self.texts)
         try:
             cache.parent.mkdir(exist_ok=True)
             for old in cache.parent.glob("*.npy"):
@@ -395,19 +411,22 @@ class DocIndex:
             scores = self.vectors @ self.embedder.embed([q])[0]
         else:
             scores = self.bm25.scores(q)
-        best: dict[str, int] = {}  # best chunk per doc
-        for i in np.argsort(-scores):
-            did = self.chunks[i]["doc_id"]
-            if did not in best:
-                best[did] = int(i)
-            if len(best) >= k:
-                break
+        section: dict[str, int] = {}  # best section per doc: what the snippet shows
+        for i in np.argsort(-scores[: len(self.chunks)]):
+            section.setdefault(self.owner[i], int(i))
+        ask: dict[str, int] = {}  # best example question per doc
+        for i in np.argsort(-scores[len(self.chunks) :]) + len(self.chunks):
+            ask.setdefault(self.owner[i], int(i))
+        best = {  # what the article says and what callers ask, blended
+            d: (1 - ASK_WEIGHT) * float(scores[i]) + ASK_WEIGHT * float(scores[ask.get(d, i)])
+            for d, i in section.items()
+        }
         open_account = "account" in scopes
         hits = []
-        for i in best.values():
-            c = self.chunks[i]
-            if self.embedder is None and scores[i] <= 0:
+        for doc_id, score in sorted(best.items(), key=lambda x: -x[1])[:k]:
+            if self.embedder is None and score <= 0:
                 continue
+            c = self.chunks[section[doc_id]]
             locked = c["scope"] == "account" and not open_account
             hits.append(
                 {
@@ -416,7 +435,7 @@ class DocIndex:
                     "section": c["section"],
                     # a locked account document shows its title only, never its contents
                     "snippet": "" if locked else _snippet(c["text"]),
-                    "score": round(float(scores[i]), 4),
+                    "score": round(score, 4),
                     "scope": c["scope"],
                     "locked": locked,
                 }

@@ -3,6 +3,7 @@ id: new-payee
 title: Adding a new payee and the 24-hour hold
 scope: general
 tags: [new payee, add someone, recipient, wallet address, cooling period, 24 hours]
+asks: How do I add a new payee? | Why do I have to wait to pay someone I just added? | I want to set up a new person to send money to
 ---
 # Adding a new payee and the 24-hour hold
 

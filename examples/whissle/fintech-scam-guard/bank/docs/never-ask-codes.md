@@ -3,6 +3,7 @@ id: never-ask-codes
 title: What Harborview will never ask you
 scope: general
 tags: [security, one-time code, verification code, password, pin, card number, texted code, otp]
+asks: Someone is asking me for the verification code I was sent | Is it safe to read out my passcode? | I told a caller my password
 ---
 # What Harborview will never ask you
 

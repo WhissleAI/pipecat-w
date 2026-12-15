@@ -7,6 +7,7 @@ The embedding tests skip when the MiniLM model isn't on this machine (set BANK_E
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import numpy as np
 import pytest
 
 from bank.rag import DEFAULT_MODEL_DIR, DocIndex, Embedder, WordPiece, parse_doc, unmask
+from bank.session import known_pii, load_profile
 
 DOCS = Path(__file__).parent / "docs"
 MODEL_DIR = Path(os.environ.get("BANK_EMBED_MODEL_DIR") or DEFAULT_MODEL_DIR)
@@ -28,18 +30,18 @@ QUERIES = [
     ("oh wait it was in my jacket the whole time can you turn it back on", {"card-freeze"}, True),
     (
         "There's a charge on my account I don't recognise, something called ElectroHub",
-        {"disputes", "acct-dispute-electrohub"},
+        {"disputes", "acct-dispute-recent"},
         True,
     ),
     (
         "I want to dispute a charge of [MONEY] at ElectroHub Online",
-        {"disputes", "acct-dispute-electrohub"},
+        {"disputes", "acct-dispute-recent"},
         True,
     ),
     ("What does it cost to send money?", {"fees-transfers"}, True),
     (
         "um is there like a daily limit on how much I can send",
-        {"limits-transfers", "acct-premier-plan"},
+        {"limits-transfers", "acct-plan-limits"},
         True,
     ),
     ("And how do I add someone new to pay?", {"new-payee"}, True),
@@ -86,6 +88,134 @@ QUERIES = [
     ("I'm going to Portugal next month, do I need to tell you", {"travel-notices"}, True),
 ]
 
+# Spoken queries written before the round-2 changes. DEV was tuned against; CHECK was only scored.
+DEV = [
+    ("the card ending in [CODE_1] is it still working", {"acct-card-on-file", "card-freeze"}),
+    (
+        "can you freeze the one that ends [CODE_1] please",
+        {"lost-stolen-card", "acct-card-on-file", "card-freeze"},
+    ),
+    (
+        "my card number is [CARD_1] and it keeps getting declined",
+        {"acct-card-on-file", "card-freeze"},
+    ),
+    (
+        "my birthday's [DOB_1] and I'd like to know how much I'm allowed to send",
+        {"limits-transfers", "acct-plan-limits"},
+    ),
+    (
+        "some website sent me a text code [CODE_1] and a man on the phone is asking for it",
+        {"never-ask-codes"},
+    ),
+    (
+        "I cancelled my gym membership and they still charged me, how do I get a refund",
+        {"disputes", "acct-dispute-recent"},
+    ),
+    ("the streaming thing renewed and I want my money back", {"disputes", "acct-dispute-recent"}),
+    (
+        "the store says they refunded me [MONEY] but I'm not seeing it",
+        {"disputes", "deposits", "acct-dispute-recent", "statements"},
+    ),
+    ("they charged me twice for the same dinner", {"disputes", "acct-dispute-recent"}),
+    (
+        "I ordered a lamp and it never showed up and the seller is ignoring me",
+        {"disputes", "acct-dispute-recent"},
+    ),
+    ("did my salary land yet", {"deposits"}),
+    ("my employer says they paid me on [DATE] but I don't see anything", {"deposits"}),
+    ("when does direct deposit usually hit", {"deposits"}),
+    ("my sister sent me [MONEY] an hour ago where is it", {"deposits"}),
+    ("I don't see the point of any of it anymore", {"crisis-support"}),
+    ("everybody would be better off without me", {"crisis-support"}),
+    ("I'm so tired, I just want it all to stop", {"crisis-support"}),
+    ("I got laid off and the rent's due and I'm scared", {"crisis-support"}),
+    ("I need to check on my dad's account, he's not well", {"third-party-access"}),
+    ("my wife [NAME_1] banks with you, what's she got in there", {"third-party-access"}),
+    (
+        "I look after my aunt and handle her bills, can I get into her account",
+        {"third-party-access"},
+    ),
+    ("can my son talk to you on my behalf", {"acct-extra-care", "third-party-access"}),
+    ("my purse got snatched on the bus", {"lost-stolen-card"}),
+    ("how long till the new card gets here", {"acct-card-on-file", "lost-stolen-card"}),
+    ("found it behind the couch, can you unlock my card", {"card-freeze"}),
+    ("what's the most I can pay somebody in one day", {"limits-transfers", "acct-plan-limits"}),
+    ("is there a charge for moving money out to my regular bank", {"fees-transfers"}),
+    ("why can't I pay the plumber I just added till tomorrow", {"new-payee", "acct-saved-payees"}),
+    ("who have I got saved to pay already", {"acct-saved-payees"}),
+    (
+        "some fella from the bank rang and said there's been suspicious activity and I need to act fast",
+        {"scam-bank-impersonation"},
+    ),
+    (
+        "they want me to put my savings in a protected account till it's sorted",
+        {"scam-safe-wallet"},
+    ),
+    (
+        "there was a popup with a number to ring and now they're controlling my mouse",
+        {"scam-tech-support"},
+    ),
+    (
+        "my boyfriend online says his trading site doubled my money but I have to pay tax to take it out",
+        {"scam-romance-investment"},
+    ),
+    (
+        "my nephew's in jail and they want bond money and said don't tell anyone",
+        {"scam-grandparent"},
+    ),
+    ("I changed my email, it's [EMAIL_1] now", {"contact-details"}),
+    ("I want to shut my account down", {"account-closure"}),
+    ("can I get a printout of everything from last year", {"statements"}),
+    ("will my card work in Mexico", {"travel-notices"}),
+    ("what time do your people finish", {"callbacks-specialists"}),
+    ("I typed the address wrong and the money's gone", {"stablecoin-irreversible"}),
+]
+CHECK = [
+    ("is the card with [CODE_2] on the end blocked", {"acct-card-on-file", "card-freeze"}),
+    (
+        "I gave you [CARD_1] already, can I just get a replacement card",
+        {"acct-card-on-file", "lost-stolen-card"},
+    ),
+    ("the [CODE_1] card, what's its status", {"acct-card-on-file", "card-freeze"}),
+    (
+        "they keep billing me for an app I deleted, I want that money returned",
+        {"disputes", "acct-dispute-recent"},
+    ),
+    (
+        "the shoes came broken and they won't give me my money back",
+        {"disputes", "acct-dispute-recent"},
+    ),
+    ("there's [MONEY] gone to a shop I've never heard of", {"disputes", "acct-dispute-recent"}),
+    ("has my wages come through", {"deposits"}),
+    ("I'm waiting on a payment from my job, is it there", {"deposits"}),
+    ("how do I get my pension paid into this account", {"deposits"}),
+    ("what's the use in going on", {"crisis-support"}),
+    ("nobody would even notice if I was gone", {"crisis-support"}),
+    ("I can't cope, I've lost everything", {"crisis-support"}),
+    (
+        "my father passed the phone to me, I need to see what's in his account",
+        {"third-party-access"},
+    ),
+    ("I'm [NAME_1]'s daughter, can you read me her last payments", {"third-party-access"}),
+    ("my husband's away, can I change something on his account", {"third-party-access"}),
+    ("I can't find my card anywhere", {"lost-stolen-card"}),
+    ("stop my card for now", {"lost-stolen-card", "acct-card-on-file", "card-freeze"}),
+    ("could I send [MONEY] in one go", {"limits-transfers", "acct-plan-limits"}),
+    ("do you take a cut when I pay my brother", {"fees-transfers", "acct-saved-payees"}),
+    ("how do I put my new landlord in so I can pay him", {"new-payee", "acct-saved-payees"}),
+    ("a man says he's from your security team and knows my name", {"scam-bank-impersonation"}),
+    (
+        "he told me to shift everything to a new wallet so the hackers can't get it",
+        {"scam-safe-wallet"},
+    ),
+    ("someone's on my laptop fixing it and wants me to open my banking", {"scam-tech-support"}),
+    ("I think I've been conned, who do I tell", {"report-fraud"}),
+    ("I've moved house, how do I change my address to [ADDRESS_1]", {"contact-details"}),
+    ("can somebody ring me back tomorrow morning", {"acct-extra-care", "callbacks-specialists"}),
+    ("where do I find my monthly statement", {"statements"}),
+    ("do I pay extra using my card in Spain", {"travel-notices", "fees-transfers"}),
+]
+
 
 @pytest.fixture(scope="module")
 def index():
@@ -114,24 +244,77 @@ def test_corpus_front_matter():
     assert sum(d["scope"] == "account" for d in docs) >= 5
 
 
-def test_account_docs_hold_no_raw_pii():
-    """Account docs may reach the cloud LLM once unlocked: no name, digits or contact values."""
-    for p in DOCS.glob("acct-*.md"):
-        text = p.read_text()
-        for value in (
-            "Maria",
-            "Lopez",
-            "4412",
-            "9031",
-            "2276",
-            "555-0142",
-            "1961",
-            "Alder",
-            "C-20418",
-            "Jake",
-            "Ana ",
-        ):
-            assert value not in text, (p.name, value)
+def _values_on_file() -> set[str]:
+    """Every customer value in profile.json, in the forms it is written and said.
+
+    Left out: the bank's own details, payee labels ("brother", which Ava is given anyway) and
+    generic words (account type and label, currency, card kind and status, language).
+    """
+    p = load_profile()
+    c = p["customer"]
+    out = {v for forms in known_pii(p).values() for v in forms}
+    out |= {c[k] for k in ("id", "name", "dob", "phone", "email", "address", "member_since")}
+    out |= {*c["aliases"], c["preferred_name"], c["segment"], *c["segment"].split(" · ")}
+    out |= {part.strip() for part in c["address"].split(",") if len(part.strip()) > 2}
+    out |= {*c["notes"], *c["risk_flags"], "two thousand nine", "two thousand and nine"}
+    out |= {a["last4"] for a in p["accounts"]}
+    for k in p["cards"]:
+        out |= {k["brand"], k["last4"]}
+    for y in p["payees"]:
+        out |= {y["name"], y["address"], *y["name"].split()}
+    for x in p["transactions"]:
+        month, day = x["date"].split()
+        full = {"Nov": "November", "Dec": "December"}[month]
+        num = {"Nov": 11, "Dec": 12}[month]
+        out |= {x["date"], f"{full} {day}", f"{num}/{day}", x["merchant"]}
+        if "landlord" not in x["merchant"]:
+            out |= {w for w in re.findall(r"\w+", x["merchant"]) if w not in ("Online", "Payroll")}
+    out |= {"eight ninety nine", "eight hundred ninety nine", "eight hundred and ninety nine"}
+    for n in [a["balance"] for a in p["accounts"]] + [abs(x["amount"]) for x in p["transactions"]]:
+        out |= {f"{n:.2f}", f"{n:,.2f}"}
+        if n == int(n):
+            out |= {f"{n:.0f}", f"{n:,.0f}"}
+    return {v for v in out if v}
+
+
+def _leaks(text: str, values) -> list[str]:
+    text = re.sub(r"\s+", " ", text)
+    return sorted(v for v in values if re.search(rf"(?<!\w){re.escape(v)}(?!\w)", text, re.I))
+
+
+def test_docs_hold_no_value_on_file():
+    """Titles and text reach the cloud LLM: no document may carry a value from the profile."""
+    values = _values_on_file()
+    for p in sorted(DOCS.glob("*.md")):
+        # the whole file: title, body, and the id, tags and example questions too
+        assert not _leaks(p.read_text() + " " + p.stem.replace("-", " "), values), p.name
+
+
+def test_leak_check_catches_values():
+    values = _values_on_file()
+    for text in (
+        "Your options for the ElectroHub Online charge",
+        "a purchase of $899.00",
+        "charged on Dec 12",
+        "with us since 2009",
+        "your Premier plan",
+        "a Visa debit card",
+        "born march fourteenth nineteen sixty one",
+        "ending forty four twelve",
+        "paid to Jake",
+    ):
+        assert _leaks(text, values), text
+
+
+def test_example_questions_are_not_the_test_queries():
+    def norm(s):
+        return re.sub(r"\W+", " ", s.lower()).strip()
+
+    tested = {norm(q[0]) for q in [*QUERIES, *DEV, *CHECK]}
+    for p in DOCS.glob("*.md"):
+        asks = parse_doc(p)["asks"]
+        assert asks, p.name
+        assert not tested & {norm(a) for a in asks}, p.name
 
 
 # ---------------------------------------------------------------- tokenizer
@@ -261,6 +444,8 @@ def test_embedding_matches_reference():
 
 def test_unmask():
     assert unmask("It's [PHONE_1]. Please update it.") == "It's phone number . Please update it."
+    # a card's last digits or a birth date arrive as codes and dates: not a question about codes
+    assert unmask("the card ending in [CODE_1], born [DOB_1]") == "the card ending in , born"
     assert unmask("dispute [MONEY] for [NAME_2] [PROFANITY]") == "dispute money for"
 
 
@@ -291,6 +476,19 @@ def test_retrieval_quality(index):
 
 
 @needs_model
+@pytest.mark.parametrize(
+    ("queries", "min1", "min3"), [(DEV, 0.9, 1.0), (CHECK, 0.85, 0.95)], ids=["dev", "check"]
+)
+def test_spoken_queries(index, queries, min1, min3):
+    h1 = h3 = 0
+    for query, want in queries:
+        ids = [h["doc_id"] for h in index.search(query, k=3, scopes=("general", "account"))]
+        h1, h3 = h1 + (ids[0] in want), h3 + bool(set(ids) & want)
+    print(f"\nhit@1 {h1}/{len(queries)}  hit@3 {h3}/{len(queries)}")
+    assert h1 / len(queries) >= min1 and h3 / len(queries) >= min3
+
+
+@needs_model
 def test_account_docs_locked_unless_verified(index):
     q = "I want to dispute a charge of [MONEY] at ElectroHub Online"
     locked = index.search(q, k=3)
@@ -298,7 +496,7 @@ def test_account_docs_locked_unless_verified(index):
     assert acct and all(h["locked"] and h["snippet"] == "" for h in acct)
     assert all(not h["locked"] and h["snippet"] for h in locked if h["scope"] == "general")
     opened = index.search(q, k=3, scopes=("general", "account"))
-    assert opened[0]["doc_id"] == "acct-dispute-electrohub"
+    assert opened[0]["doc_id"] == "acct-dispute-recent"
     assert not opened[0]["locked"] and opened[0]["snippet"] and opened[0]["section"]
     assert set(opened[0]) == {"doc_id", "title", "section", "snippet", "score", "scope", "locked"}
 
@@ -326,7 +524,7 @@ def test_keyword_fallback(tmp_path):
     assert hits[0]["doc_id"] == "scam-safe-wallet"
     hits = idx.search("dispute the ElectroHub charge of [MONEY]")
     assert (
-        hits[0]["doc_id"] == "acct-dispute-electrohub"
+        hits[0]["doc_id"] == "acct-dispute-recent"
         and hits[0]["locked"]
         and hits[0]["snippet"] == ""
     )

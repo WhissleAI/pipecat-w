@@ -3,6 +3,7 @@ id: crisis-support
 title: Crisis support and talking to a person
 scope: general
 tags: [crisis, 988, suicide, distress, can't go on, emotional support, hardship, lost job]
+asks: I feel hopeless and I don't want to live | I can't see a reason to keep living | People would be happier without me around | I'm exhausted and I want everything to end | I'm overwhelmed and I can't handle life right now | I lost my job and can't pay my bills | Nothing matters to me anymore
 ---
 # Crisis support and talking to a person
 

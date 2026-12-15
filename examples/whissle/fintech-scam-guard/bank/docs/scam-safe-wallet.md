@@ -3,6 +3,7 @@ id: scam-safe-wallet
 title: "Scam advisory: \"move your money to a safe wallet\""
 scope: general
 tags: [scam, safe wallet, move everything, secure account, urgent transfer, protect funds]
+asks: They told me to transfer my savings to a secure account | He says my money isn't safe unless I move it | I was told to send all my funds to a new protected wallet | They say my account was hacked and I must move all my money to a safe wallet
 ---
 # Scam advisory: "move your money to a safe wallet"
 
