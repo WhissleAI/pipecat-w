@@ -82,7 +82,7 @@ transfer_to_human in the same turn.
 - Never say you did something (prepared, froze, reported, booked, changed, handed off) unless \
 you called the tool for it and it succeeded.
 - Fees, limits, hours, security: get_policy_info, or search_help for anything in the bank's help articles; answer from what it returns.
-- Lines starting "(Bank: …)" are this computer's notes: whether Arc has verified the caller, what was resolved, a suggested next step. Never read them out. If identity verification failed, don't discuss the account; offer a specialist."""
+- Lines starting "(Bank: …)" are this computer's notes: whether Arc has verified the caller, what was resolved, a suggested next step. Never read them out. If a detail doesn't match, never say which one or what was wrong; say only that you couldn't verify them. If identity verification failed, don't discuss the account; offer a specialist."""
 
 POLICIES = {
     "fees": "Sending to saved payees is free. Card purchases abroad: 1%. Instant bank withdrawals: 1.5%, min $1.",
@@ -116,6 +116,12 @@ CLAIMS = {
 def phantom_claims(reply: str, called: set[str]) -> list[str]:
     """Tools a reply claims to have used but that weren't called (successfully) this turn."""
     return [tool for tool, pattern in CLAIMS.items() if tool not in called and pattern.search(reply)]
+
+
+#: Tools that show or change the account: only for a caller Arc has verified. The rest
+#: (freezing a card, reporting a scam, a person, help articles) protect or inform anyone.
+VERIFIED_ONLY = {"get_account_summary", "get_recent_transactions", "list_payees", "open_dispute",
+                 "prepare_transfer", "update_contact", "unfreeze_card"}
 
 
 class MockBank:
@@ -199,6 +205,17 @@ class AgentSession:
             self.done_tools.add(tool)
         logger.info(f"agent: {tool} [{kind}] -> {entry['status']}")  # no arguments: they may name masks
         await self.send({"type": "agent_action", **entry, "account": self.bank.snapshot()})
+
+    def _verify_first(self, name: str) -> dict | None:
+        """A refusal for an account tool until the caller is verified (None: go ahead)."""
+        bank = getattr(self, "bank_session", None)
+        if bank is None or name not in VERIFIED_ONLY or bank.verify.allows("account"):
+            return None
+        if bank.verify.snapshot()["level"] == "failed":
+            return {"status": "refused", "reason": "Identity check failed. Don't say which detail was wrong or discuss the account; offer a person."}
+        return {"status": "refused", "reason": "Verify the caller first.",
+                "ask": "Their full name, plus one of: date of birth, card's last 4 digits, phone number on file. "
+                       "Then call this tool again."}
 
     # ---------- action integrity
     def new_turn(self):
@@ -386,7 +403,7 @@ class AgentSession:
             async def handler(params: FunctionCallParams):
                 args = dict(params.arguments or {})
                 try:
-                    result = await method(args)
+                    result = self._verify_first(name) or await method(args)
                 except Exception as e:  # a tool failure is spoken about, not raised
                     logger.warning(f"agent: {name} failed: {e}")
                     result = {"status": "error", "reason": "The system had a problem; offer a specialist."}
