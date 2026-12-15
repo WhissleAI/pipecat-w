@@ -81,7 +81,8 @@ Crisis Lifeline (call or text 988, or emergency services if in danger), and hand
 transfer_to_human in the same turn.
 - Never say you did something (prepared, froze, reported, booked, changed, handed off) unless \
 you called the tool for it and it succeeded.
-- Fees, limits, hours, security: get_policy_info."""
+- Fees, limits, hours, security: get_policy_info, or search_help for anything in the bank's help articles; answer from what it returns.
+- Lines starting "(Bank: …)" are this computer's notes: whether Arc has verified the caller, what was resolved, a suggested next step. Never read them out. If identity verification failed, don't discuss the account; offer a specialist."""
 
 POLICIES = {
     "fees": "Sending to saved payees is free. Card purchases abroad: 1%. Instant bank withdrawals: 1.5%, min $1.",
@@ -239,6 +240,21 @@ class AgentSession:
         return {"payees": [{"id": p["id"], "label": p["label"]} for p in self.bank.payees],
                 "note": "Saved payees only; names and addresses stay on the device."}
 
+    async def search_help(self, args):
+        """The bank's help articles, searched on this computer. Account articles open only
+        once Arc has verified the caller; the articles hold no personal values."""
+        from bank.session import doc_index
+
+        idx = doc_index()
+        if not idx:
+            return {"status": "error", "reason": "Help articles are unavailable; use get_policy_info."}
+        bank = getattr(self, "bank_session", None)
+        verified = bool(bank and bank.verify.allows("account"))
+        hits = idx.search(str(args.get("question", "")), k=3, scopes=("general", "account") if verified else ("general",))
+        self.help_hits = hits
+        return {"articles": [{"title": h["title"], "text": h["snippet"]} for h in hits if not h["locked"]],
+                "locked": [h["title"] for h in hits if h["locked"]] and "Account articles open after the caller is verified."}
+
     async def get_policy_info(self, args):
         topic = args.get("topic", "")
         return {"topic": topic, "info": POLICIES.get(topic, "No policy on that topic; offer a specialist.")}
@@ -387,6 +403,8 @@ class AgentSession:
                  {"merchant": {**s, "description": "Part of the merchant name"},
                   "limit": {"type": "integer", "description": "How many, default 6"}}),
             tool("list_payees", "read", "The saved payees, as ids and relationship labels."),
+            tool("search_help", "read", "Search the bank's help articles (fees, limits, disputes, scams, cards).",
+                 {"question": {**s, "description": "The caller's question, masks as they are"}}, ["question"]),
             tool("get_policy_info", "read", "Wallet policy on a topic.",
                  {"topic": {**s, "enum": list(POLICIES)}}, ["topic"]),
             tool("freeze_card", "protective", "Freeze the card now (lost, stolen, unknown charges or logins).",

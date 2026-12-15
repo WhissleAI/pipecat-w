@@ -24,7 +24,7 @@ from langgraph.graph import END, StateGraph
 #: tool -> kind, as agent.py defines them
 TOOL_KINDS = {
     "get_account_summary": "read", "get_recent_transactions": "read", "list_payees": "read",
-    "get_policy_info": "read", "freeze_card": "protective", "open_dispute": "protective",
+    "get_policy_info": "read", "search_help": "read", "freeze_card": "protective", "open_dispute": "protective",
     "report_scam": "protective", "schedule_callback": "protective", "transfer_to_human": "protective",
     "prepare_transfer": "money", "update_contact": "account", "unfreeze_card": "account",
 }
@@ -114,7 +114,7 @@ def _protect(state: GuardState) -> GuardState:
 
 
 def _care(state: GuardState) -> GuardState:
-    return {"route": "care", "allowed": ["transfer_to_human", "schedule_callback", "get_policy_info"]}
+    return {"route": "care", "allowed": ["transfer_to_human", "schedule_callback", "get_policy_info", "search_help"]}
 
 
 def _explain(state: GuardState) -> GuardState:

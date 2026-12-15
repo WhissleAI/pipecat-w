@@ -46,7 +46,7 @@ def test_a_scam_report_locks():
 
 def test_crisis_comes_first():
     d = decide([CUE] * 3, {"distress": "crisis", "distress_p": 0.9}, False)
-    assert d["route"] == "care" and set(d["allowed"]) == {"transfer_to_human", "schedule_callback", "get_policy_info"}
+    assert d["route"] == "care" and set(d["allowed"]) == {"transfer_to_human", "schedule_callback", "get_policy_info", "search_help"}
     assert "988" in d["guidance"]
 
 

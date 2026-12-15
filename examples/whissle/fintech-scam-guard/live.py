@@ -214,6 +214,7 @@ async def run_live_call(
         agent = AgentSession(bank, gate, arc.vault, send)
         on_agent(agent)
         sink = await make_sink(arc)
+        agent.bank_session = getattr(sink, "bank", None)  # search_help opens account articles once verified
         llm = _llm(AGENT_PROMPT)
         tts = SpeechmaticsTTSService(
             api_key=stt_key,
