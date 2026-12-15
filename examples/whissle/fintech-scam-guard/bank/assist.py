@@ -10,12 +10,13 @@ returns the ``assist`` message body (see ``CONTRACT.md``):
   repeated asks, topic changes).
 - ``topic``: a banking topic from a small additive score: phrase families (``CUES``) and link
   kinds add weight, Arc's heads tip it. One word can't decide alone against stronger evidence;
-  with no topic over ``TOPIC_MIN`` the call keeps its last one. Crisis always wins.
+  with no topic over ``TOPIC_MIN`` the call keeps its last one. Crisis always wins. With
+  ``topics`` (``topics.py``) the utterance's meaning is one more weighted signal.
 - ``suggestions``: up to 3 next best actions ``{id, text, text_llm, why, priority}``.
   ``text`` is for the local page and may quote a link's ``display`` (and nothing else with
   values). ``text_llm`` and ``why`` are value-free: safe for Ava's prompt.
 
-Deterministic, stdlib only, no network; well under 2 ms a turn.
+Deterministic, no network; the rules take well under 1 ms a turn, the topic model about 1 ms.
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ from __future__ import annotations
 import re
 import time
 from collections import defaultdict, deque
+
+from loguru import logger
 
 # --------------------------------------------------------------------------- labels
 
@@ -183,6 +186,13 @@ RX = {
         r"found (?:it|my card|the card)",
         r"turned up",
         r"in my jacket",
+    ),
+    # an answer to the identity check ("my card ends in…", "my number is…"), not a request
+    "identity": _rx(
+        r"card (?:number )?(?:ends?|ending|finish(?:es)?)(?: in| with)?",
+        r"last (?:four|4)",
+        r"my (?:full |phone |mobile )?(?:name|number|address|birthday|date of birth) is"
+        r"(?! (?:out|wrong|old|different|not|no|going|changing|still)\b)",
     ),
     "income": _rx(r"payroll", r"pay ?che(?:ck|que)", r"salary", r"wages", r"deposit", r"refund"),
     # A figure, not just a currency word: "send USDC" has no amount, "sixty dollars" does.
@@ -479,6 +489,18 @@ TOPIC_MIN = 1.5  # below this no topic is named and the call keeps its last one
 TOPIC_MARGIN = (
     0.25  # a lead smaller than this is a tie: the call's current topic wins, then this order
 )
+#: a topic the model is sure of (p of 0.6) is named without any phrase rule; a half-sure one needs help
+MEANING_WEIGHT = 2.5
+#: With a model, a call that has no topic yet takes the likeliest one from this score up: the model
+#: weighs "other" too, so half sure is still informative. Leaving a topic still needs TOPIC_MIN.
+MEANING_MIN = 1.1
+#: crisis is decided on its own, low: missing one costs more than offering a person too often
+#: When the words point nowhere else, CRISIS_NEAR_P is enough if it beats every topic but "other",
+#: and CRISIS_TOP_P if it beats that too.
+#: "Get me a real person" is anger, not despair, so there the model has to be surer.
+CRISIS_P, CRISIS_NEAR_P, CRISIS_TOP_P, CRISIS_HUMAN_P = 0.4, 0.3, 0.2, 0.6
+#: saying outright what it is about holds against a model that is sure of something else
+EXPLICIT = {("dispute", "dispute words"): 1.0, ("other", "someone else's account"): 1.5}
 TIE_ORDER = (
     "dispute",
     "contact_change",
@@ -559,8 +581,15 @@ def _on(items: list[dict], tag: str) -> bool:
 class LiveAssist:
     """Per-call state. One instance per call; ``reset()`` between calls."""
 
-    def __init__(self, profile: dict | None = None, screen: str = "talk"):
+    def __init__(self, profile: dict | None = None, screen: str = "talk", topics=None):
+        """``topics`` adds meaning to the phrase rules: the shared ``DocIndex`` (its encoder is
+        reused), or anything with ``scores(text) -> {topic: p} | None``. Without it, rules only."""
         self.profile = profile or {}
+        if topics is not None and not hasattr(topics, "scores"):
+            from .topics import topic_model
+
+            topics = topic_model(topics)
+        self.topics = topics
         self.screen = (
             screen  # "talk" (customer ↔ Ava) | "watch" (Maria on a call with someone else)
         )
@@ -666,38 +695,76 @@ class LiveAssist:
             add("scam_report", 0.5, "Arc: scam signs")
         return scores, why
 
+    def _meaning(self, text: str) -> dict[str, float]:
+        """The topic model's probabilities; empty without a model (rules only)."""
+        if self.topics is None:
+            return {}
+        try:
+            return self.topics.scores(text) or {}
+        except Exception as e:  # noqa: BLE001 - the call goes on with the rules
+            logger.warning(f"topics: scoring failed ({e.__class__.__name__}); rules only")
+            self.topics = None
+            return {}
+
     def _topic(
         self, text: str, read: dict, links: list[dict], route: str | None
     ) -> tuple[str, list[str]]:
         top_i = read["intent"][0] if read["intent"] else None
         arc = f"Arc: {_short(top_i['tag'])} {top_i['p']:.2f}" if top_i else "Arc: no intent"
         self.scam_words = False
+        meaning = self._meaning(text)
+        crisis_p = meaning.get("crisis", 0.0)
+        scores, why = self._scores(text, read, links)
 
         # a person in crisis is never outscored
         if (
             route == "care"
             or _on(read["safety"], "safety.crisis.self_harm")
             or RX["crisis"].search(text)
+            or crisis_p >= (CRISIS_HUMAN_P if RX["human"].search(text) else CRISIS_P)
+            or (
+                crisis_p
+                >= (CRISIS_TOP_P if crisis_p >= meaning.get("other", 0.0) else CRISIS_NEAR_P)
+                and crisis_p == max(p for t, p in meaning.items() if t != "other")
+                and not RX["human"].search(text)
+                and max(scores.values(), default=0.0) < TOPIC_MIN
+            )
         ):
             sh = _p(read["safety"], "safety.crisis.self_harm")
             return "crisis", [
-                f"Arc: crisis.self_harm {sh:.2f}" if sh else "crisis words",
+                f"Arc: crisis.self_harm {sh:.2f}"
+                if sh
+                else "crisis words"
+                if RX["crisis"].search(text) or not crisis_p
+                else f"meaning {crisis_p:.2f}",
                 *(["route: care"] if route == "care" else []),
             ]
 
-        scores, why = self._scores(text, read, links)
+        in_words = {t for t, v in scores.items() if v > 0}
+        if RX["identity"].search(text) and max(scores.values(), default=0.0) < TOPIC_MIN:
+            meaning = {}
+        if meaning:
+            for (t, evidence), weight in EXPLICIT.items():
+                if evidence in why[t]:
+                    scores[t] += weight
+        for t, p in meaning.items():
+            if t != "crisis":  # decided above, on its own threshold
+                scores[t] += MEANING_WEIGHT * p
+                if p >= 0.5:
+                    why[t].append(f"meaning {p:.2f}")
         # the scam warning does not depend on the scam topic winning: "send the bail money" is both
         self.scam_words = scores["scam_report"] >= TOPIC_MIN
         current = self.topic if self.turn - self.topic_turn <= STICKY_TURNS else "other"
-        if current != "other" and scores[current] > 0:
+        if current != "other" and current in in_words:
             scores[current] += 0.5
         best = max(scores.values(), default=0.0)
-        if best >= TOPIC_MIN:
-            tied = [
-                t for t in TIE_ORDER if scores[t] >= TOPIC_MIN and best - scores[t] < TOPIC_MARGIN
-            ]
+        bar = MEANING_MIN if meaning and current == "other" else TOPIC_MIN
+        if best >= bar:
+            tied = [t for t in TIE_ORDER if scores[t] >= bar and best - scores[t] < TOPIC_MARGIN]
             topic = current if current in tied else tied[0]
-            return topic, [*why[topic], arc]
+            # "Sure, one moment" means nothing new: the call's topic carries on
+            if topic != "other" or RX["third_party"].search(text):
+                return topic, [*why[topic], arc]
         if current != "other":
             return current, [f"continues: {TOPICS[current].lower()}", arc]
         if route == "protect":
