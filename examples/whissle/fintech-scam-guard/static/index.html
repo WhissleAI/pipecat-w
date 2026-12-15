@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Scam guard · Whissle Arc</title>
+<title>Harborview Bank · agent console · Whissle Arc</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app/bank.css">
 <style>
 :root{
   --bg:#07130d; --panel:#0e2219; --raise:#14301f; --line:#1f3d2e; --text:#eafaf2; --mute:#86a596; --act:#7FD9C2; --green:#00a862; --green-ink:#007a45;
@@ -31,9 +32,23 @@ header{height:64px;display:flex;align-items:center;gap:24px;padding:0 28px;borde
 .local{font-size:12px;color:var(--mute);display:flex;gap:6px;align-items:center;white-space:nowrap}
 .local i{width:7px;height:7px;border-radius:50%;background:var(--act)}
 
-main{height:calc(100% - 64px);padding:20px 28px;display:grid;gap:20px}
-main.watch{grid-template-columns:1fr 330px 360px}
-main.talk{grid-template-columns:1fr 400px}
+main{height:calc(100% - 64px);padding:16px 20px;display:grid;gap:14px;grid-template-rows:minmax(0,1fr)}
+main.watch{grid-template-columns:264px minmax(0,1fr) 300px 290px}
+main.talk{grid-template-columns:264px minmax(0,1fr) 340px}
+/* agent console: customer + identity on the left, the call in the middle with assist and documents under it */
+.rail,.center{display:flex;flex-direction:column;gap:14px;min-height:0}
+.center>.panel{flex:1 1 0}
+.tray{flex:0 0 312px;display:grid;grid-template-columns:1fr 1fr;gap:14px;min-height:0}
+.rail>.bk-panel,.tray>.bk-panel{overflow-y:auto;min-height:0;scrollbar-width:thin}
+#bkProfile{flex:1 1 auto} #bkVerify{flex:none}
+#bkProfile .bk-profile{gap:10px}
+#bkProfile .bk-pf-sec{padding-top:8px}
+#bkVerify .bk-check{padding:4px 0} #bkVerify .bk-group .bk-check{padding:3px 0}
+#bkKnowledge .bk-query>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#bkProfile .bk-row-main b{white-space:normal} #bkProfile .bk-row-main small{white-space:nowrap}
+main.talk .center:has(#tPick:not([hidden])) .tray{display:none}  /* picking a call: the cards get the room */
+#tArcSlot{flex:1 1 0} .stack>.panel:last-child{flex:none}
+.bk-chip-lock{background:rgba(255,107,87,.13);color:var(--coral);border:1px solid rgba(255,107,87,.3)}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px 20px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .label{font:600 11px var(--body);letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin-bottom:10px}
 .stack{display:flex;flex-direction:column;gap:16px;min-height:0;overflow-y:auto}
@@ -135,10 +150,6 @@ details summary::before{content:"▸ "} details[open] summary::before{content:"�
 .abilities span::before{content:"✓ ";color:var(--act)}
 .abilities span.off{color:var(--mute);text-decoration:line-through}
 .abilities span.off::before{content:"✕ ";color:var(--coral)}
-.account{display:flex;gap:8px;flex-wrap:wrap;font-size:12.5px}
-.account span{background:var(--raise);border-radius:999px;padding:3px 10px}
-.account .frozen{background:rgba(120,160,255,.15);color:#a9c4ff}
-.account .locked{background:rgba(255,107,87,.15);color:var(--coral)}
 
 .phone{background:#fff;color:var(--ink);border-radius:38px;border:9px solid #1b1f1d;box-shadow:0 30px 80px rgba(0,0,0,.45);position:relative;overflow:clip;display:flex;flex-direction:column;height:100%;max-height:780px}  /* clip: focus can't scroll it */
 .notch{height:24px;display:flex;justify-content:center}.notch i{width:90px;height:18px;background:#1b1f1d;border-radius:0 0 12px 12px}
@@ -170,6 +181,9 @@ details summary::before{content:"▸ "} details[open] summary::before{content:"�
 .guardian i{flex:none;width:9px;height:9px;border-radius:50%;background:var(--green);margin-top:6px}
 .guardian.talking i{animation:pulse .9s infinite}
 .sheet .col{display:flex;flex-direction:column;gap:6px}
+#pauseSheet{padding:18px 16px 0} #pauseSheet h3{font-size:19px} #pauseSheet p{font-size:13.5px}
+#pauseSheet .guardian{font-size:13px;padding:8px 10px} #pauseSheet .reasons{gap:4px;margin:10px 0 4px} #pauseSheet .rchip{font-size:11px;padding:3px 8px}
+#pauseSheet .col{position:sticky;bottom:0;background:#fff;padding:8px 0 12px}  /* the answer is always in view */
 .sheet .stop{background:var(--ink);color:#fff;padding:13px;border-radius:14px}
 .sheet .soft{color:#40564b;font-weight:500;font-size:13px}
 .okicon{width:54px;height:54px;border-radius:50%;background:#e3f7ee;display:grid;place-items:center;margin-bottom:10px}
@@ -182,10 +196,14 @@ details summary::before{content:"▸ "} details[open] summary::before{content:"�
 .modal .go{background:var(--green-ink);color:#fff;width:100%;padding:13px;border-radius:14px}
 .modal .soft{color:#40564b;width:100%;margin-top:4px}
 
-@media (max-width:1250px){
-  main.watch{grid-template-columns:1fr 290px 300px} main.talk{grid-template-columns:1fr 340px}
-  main{padding:14px 16px;gap:14px} .local{display:none} .phone{border-width:7px;border-radius:30px}
+@media (max-width:1400px){
+  main.watch{grid-template-columns:240px minmax(0,1fr) 280px 250px} main.talk{grid-template-columns:240px minmax(0,1fr) 310px}
+  main{padding:12px 14px;gap:12px} .rail,.center,.tray{gap:12px} .local{display:none} .phone{border-width:7px;border-radius:30px}
   .balance{font-size:26px}
+}
+@media (max-width:1150px){
+  body{overflow:auto} main{height:auto} main.watch,main.talk{grid-template-columns:1fr 1fr}
+  .center{grid-column:1/-1;min-height:640px} .tray{grid-template-columns:1fr}
 }
 @keyframes rise{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 @keyframes pulse{50%{opacity:.3}}
@@ -193,12 +211,14 @@ details summary::before{content:"▸ "} details[open] summary::before{content:"�
 </head>
 <body>
 <header>
-  <div class="brand">Scam guard<span>Whissle Arc</span></div>
+  <div class="brand">Harborview Bank<span>Agent console · Whissle Arc</span></div>
   <div class="tabs"><button id="tabWatch" class="on">Watch a scam call</button><button id="tabTalk">Talk to Ava</button></div>
   <div class="local"><i></i>Arc runs on this computer. Only masked words reach the cloud.</div>
 </header>
 
 <main id="main" class="watch">
+  <div class="rail" id="rail" aria-label="Customer"></div>
+  <div class="center">
   <section class="panel" data-view="watch">
     <div class="callbar" id="wBar" hidden>
       <div class="avatar">?</div>
@@ -216,6 +236,33 @@ details summary::before{content:"▸ "} details[open] summary::before{content:"�
       </div>
     </div>
   </section>
+  <section class="panel" data-view="talk" hidden>
+    <div class="pick" id="tPick">
+      <div><h2>Talk to Ava, Harborview’s voice agent</h2>
+      <p>Read a call’s lines aloud, or just talk. Arc decides what Ava may do.</p></div>
+      <div class="cards" id="cards"></div>
+      <div class="microw">Microphone <select id="micSel"><option value="">Default</option></select></div>
+      <div class="warn" id="tWarn" hidden></div>
+    </div>
+    <div id="tCall" hidden style="display:flex;flex-direction:column;min-height:0;flex:1">
+      <div class="callbar">
+        <div class="avatar">A</div>
+        <div class="who"><b>Ava · Harborview voice agent</b><small id="tStatus">Connecting…</small></div>
+        <div class="level"><i id="tLevel"></i></div>
+        <div class="timer" id="tTimer">0:00</div>
+        <button class="danger" id="hangBtn">Hang up</button>
+      </div>
+      <div class="warn" id="tWarn2" hidden></div>
+      <div class="line" id="tLine" hidden>
+        <div class="top"><span id="tLineTitle"></span><span id="tLineN"></span></div>
+        <q id="tLineText"></q>
+        <div class="nav"><button class="ghost" id="prevBtn">‹</button><button class="primary" id="nextBtn">Next line ›</button><span class="watch" id="tLineWatch"></span></div>
+      </div>
+      <div class="transcript" id="tText"></div>
+    </div>
+  </section>
+  <div class="tray" id="tray"></div>
+  </div>
   <section class="panel" data-view="watch" id="wArcSlot"></section>
   <section data-view="watch">
     <div class="phone">
@@ -241,38 +288,12 @@ details summary::before{content:"▸ "} details[open] summary::before{content:"�
     </div>
   </section>
 
-  <section class="panel" data-view="talk" hidden>
-    <div class="pick" id="tPick">
-      <div><h2>Talk to Ava, the wallet’s voice agent</h2>
-      <p>Read a call’s lines aloud, or just talk. Arc decides what Ava may do.</p></div>
-      <div class="cards" id="cards"></div>
-      <div class="microw">Microphone <select id="micSel"><option value="">Default</option></select></div>
-      <div class="warn" id="tWarn" hidden></div>
-    </div>
-    <div id="tCall" hidden style="display:flex;flex-direction:column;min-height:0;flex:1">
-      <div class="callbar">
-        <div class="avatar">A</div>
-        <div class="who"><b>Ava · wallet assistant</b><small id="tStatus">Connecting…</small></div>
-        <div class="level"><i id="tLevel"></i></div>
-        <div class="timer" id="tTimer">0:00</div>
-        <button class="danger" id="hangBtn">Hang up</button>
-      </div>
-      <div class="warn" id="tWarn2" hidden></div>
-      <div class="line" id="tLine" hidden>
-        <div class="top"><span id="tLineTitle"></span><span id="tLineN"></span></div>
-        <q id="tLineText"></q>
-        <div class="nav"><button class="ghost" id="prevBtn">‹</button><button class="primary" id="nextBtn">Next line ›</button><span class="watch" id="tLineWatch"></span></div>
-      </div>
-      <div class="transcript" id="tText"></div>
-    </div>
-  </section>
   <section class="stack" data-view="talk" hidden>
-    <div class="panel" id="tArcSlot" style="overflow:visible"></div>
+    <div class="panel" id="tArcSlot"></div>
     <div class="panel" style="overflow:visible">
       <div class="label">What Ava can do right now</div>
       <div class="abilities" id="abilities"></div>
       <div class="small" id="abilityWhy" style="margin-top:8px"></div>
-      <div class="account" id="account" style="margin-top:10px"></div>
     </div>
   </section>
 </main>
@@ -350,6 +371,45 @@ document.body.appendChild(arc);
 $("bars").innerHTML = CUES.filter(c => c !== "pasted_address").map(c =>
   `<div class="bar" id="bar-${c}"><span>${LABELS[c]}</span><em>0.00</em><div class="t"><b></b><i></i><u></u></div></div>`).join("");
 
+// the bank's side (bank.js): customer, identity, live assist, documents
+const BANK_MSGS = new Set(["profile", "entities", "verify", "assist", "rag"]);
+let B = null, panels = {}, lastProfile = null;
+const bankReady = import("/static/app/bank.js").then(mod => {
+  B = mod; panels = mod.mountBankPanels(document.createElement("div"));
+  $("rail").append(panels.profile, panels.verify); $("tray").append(panels.assist, panels.knowledge);
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem("bkProfile")); } catch (e) {}
+  // before the first call: the last profile the server sent, else the one in the panels' fixture
+  if (cached) paintProfile(cached);
+  else fetch("/static/app/fixture.json").then(r => r.json()).then(fx => {
+    const p = fx.events.find(e => e.msg.type === "profile"); if (p && !lastProfile) paintProfile(p.msg); }).catch(() => {});
+  resetBank();
+});
+function paintProfile(m) { lastProfile = m; B.renderProfile(panels.profile, m); paintAccount(); }
+function onBank(m) {
+  if (m.type === "profile") { try { localStorage.setItem("bkProfile", JSON.stringify(m)); } catch (e) {} paintProfile(m); return; }
+  B.applyBankMessage(m, {panels, transcript: view === "watch" ? $("wText") : $("tText")});
+  if (m.type === "entities") revealLinked();
+}
+// a row the call just named scrolls into the profile's view
+function revealLinked() {
+  const pf = panels.profile;
+  for (const row of pf.querySelectorAll(".bk-linked:not([data-seen])")) {
+    row.dataset.seen = "1";
+    const d = row.getBoundingClientRect().top - pf.getBoundingClientRect().top;
+    if (d < 0 || d + row.offsetHeight > pf.clientHeight) pf.scrollTop += d - 48;
+  }
+}
+function resetBank() {
+  if (!B) return;
+  B.clearEntities($("wText")); B.clearEntities($("tText"));
+  B.renderVerify(panels.verify, {level: "none", factors: []});
+  B.renderAssist(panels.assist, {suggestions: []});
+  B.renderKnowledge(panels.knowledge, {hits: []});
+  if (lastProfile) paintProfile(lastProfile);  // drops the last call's highlighted rows
+  panels.profile.scrollTop = 0;
+}
+
 function show(v) {
   if (live && v !== "talk") stopLive();
   if (view === "watch" && v !== "watch") leaveWatch();
@@ -373,7 +433,16 @@ function connect() {
 connect();
 const send = m => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
 
+// after a start, reset or end, messages still in flight belong to the old call: drop
+// them until the server answers (a new call's first message is the customer profile)
+let stale = null;
+const ACK = {start: ["profile", "call_started"], reset: ["reset_done"], end: ["call_ended"]};
+function sendFresh(kind, m) { stale = kind; send(m); }
+
 function handle(m) {
+  if (m.type === "hello") stale = null;
+  if (stale) { if (!ACK[stale].includes(m.type)) return; stale = null; }
+  if (BANK_MSGS.has(m.type)) { bankReady.then(() => onBank(m)); return; }
   switch (m.type) {
     case "hello": sid = m.sid; liveOk = m.live; renderCards(); break;
     case "call_started":
@@ -392,7 +461,7 @@ function handle(m) {
     case "approval_result": onApprovalResult(m); break;
     case "handoff": note(`🧑‍💼 A specialist is joining (ticket ${esc(m.ticket || "")}) with a masked summary of the call`); break;
     case "agent_request":
-      onCloud(m.request, m.check.ok ? `Arc re-checked it: no personal details. Sent to ${m.mode === "qwen" ? "Qwen on Alibaba Cloud" : m.mode === "template" ? "nobody (a local template)" : "the cloud model"}.`
+      onCloud(m.request, m.check.ok ? `Arc re-checked it: no personal details. Sent to ${m.mode === "template" ? "nobody (a local template)" : "the cloud model"}.`
                                     : `Arc found ${m.check.found.length} personal details left, so it was blocked.`, !m.check.ok);
       $("guardian").classList.add("on", "talking"); $("guardianText").textContent = "";
       feed(m.check.ok ? "Re-checked the explanation: no personal details, sent to the cloud model" : "Blocked the explanation: personal details left in it", m.check.ok ? "" : "bad"); break;
@@ -416,7 +485,7 @@ function onTags(m) {
     const who = view === "talk" ? "you" : m.speaker === "user" ? "maria" : "caller", last = box.lastElementChild;
     if (last?.classList.contains("turn") && last.dataset.who === who) openEl = last;
     else {
-      openEl = document.createElement("div"); openEl.dataset.who = who;
+      openEl = document.createElement("div"); openEl.dataset.who = who; openEl.dataset.spk = who === "caller" ? "caller" : "user";
       openEl.className = `turn ${who === "caller" ? "" : "right"}`;
       openEl.innerHTML = `<div class="spk">${who.toUpperCase()}</div><div class="bubble"></div>`;
       box.appendChild(openEl);
@@ -439,10 +508,12 @@ function onTags(m) {
   if (m.final) steps.push({end: true, meter: m.meter});
 }
 
+// every word carries its Arc stream position, so bank.js can badge what it links to
 function tokenHtml(t) {
-  if (t.action === "mask") return `<span class="m ${t.family === "profanity" || t.family === "toxicity" ? "bad" : ""}" title="Masked by Arc as it was spoken">${esc(t.text)}</span>`;
-  if (t.action === "mark" && t.family !== "pii") return `<span class="flag" title="${esc(t.tag || "")}">${esc(t.text)}</span>`;
-  return esc(t.text);
+  const at = t.start != null ? ` data-s="${t.start}" data-e="${t.end ?? t.start + 1}"` : "";
+  if (t.action === "mask") return `<span class="tok m ${t.family === "profanity" || t.family === "toxicity" ? "bad" : ""}"${at} title="Masked by Arc as it was spoken">${esc(t.text)}</span>`;
+  if (t.action === "mark" && t.family !== "pii") return `<span class="tok flag"${at} title="${esc(t.tag || "")}">${esc(t.text)}</span>`;
+  return `<span class="tok"${at}>${esc(t.text)}</span>`;
 }
 
 async function playSteps() {
@@ -569,7 +640,7 @@ function resetArc() {
   setLive(false); noCallRun = false; renderState();
   $("feed").innerHTML = `<li class="none">Nothing yet.</li>`;
   renderMasks(); $("cloud").className = "cloud empty"; $("cloud").textContent = "Nothing yet."; $("verdict").textContent = "";
-  drawTrace(); renderAbilities(); renderAccount({balance: 40250, card_status: "active", locked: false});
+  drawTrace(); renderAbilities(); renderAccount({balance: 40250, card_status: "active", locked: false}); resetBank();
 }
 
 // the guard, Ava's abilities and actions
@@ -599,11 +670,16 @@ function renderAbilities() {
   $("abilities").innerHTML = ABILITIES.map(([k, w]) => `<span class="${off.has(k) ? "off" : ""}">${w}</span>`).join("");
   $("abilityWhy").textContent = off.size ? `Turned off because: ${guardReasons.join("; ") || "warning signs on this call"}.` : "Money moves only after you approve it in the app.";
 }
-function renderAccount(a) {
-  account = {...account, ...a};
-  $("account").innerHTML = `<span>${Number(account.balance || 0).toLocaleString()} USDC</span>` +
-    `<span class="${account.card_status === "frozen" ? "frozen" : ""}">Card ${account.card_status === "frozen" ? "frozen" : "active"}</span>` +
-    (account.locked ? `<span class="locked">Transfers locked 24 h</span>` : "");
+// what Ava changes on the account shows on the customer's profile: one place for the account
+function renderAccount(a) { account = {...account, ...a}; paintAccount(); }
+function paintAccount() {
+  const pf = panels.profile; if (!pf?.querySelector(".bk-profile")) return;
+  const bal = pf.querySelector('[data-field^="accounts[0]"] .bk-num');
+  if (bal && account.balance != null) bal.textContent = `${Number(account.balance).toLocaleString("en-US", {minimumFractionDigits: 2})} USDC`;
+  const pill = pf.querySelector('[data-field^="cards[0]"] .bk-pill'), frozen = account.card_status === "frozen";
+  if (pill) { pill.className = `bk-pill bk-pill-${frozen ? "frozen" : "active"}`; pill.textContent = frozen ? "Frozen" : "Active"; }
+  pf.querySelector(".bk-chip-lock")?.remove();
+  if (account.locked) pf.querySelector(".bk-pf-head").insertAdjacentHTML("afterend", `<p class="bk-chip bk-chip-lock">Transfers locked for 24 hours</p>`);
 }
 function onAction(m) {
   const s = m.status === "awaiting_approval_in_app" ? ["wait", "waiting for your OK"] : ["refused", "caught", "error"].includes(m.status) ? ["bad", m.status === "caught" ? "corrected" : "refused"] : ["ok", "done"];
@@ -643,13 +719,13 @@ let replayMode = "scripted";
 function playCall() {
   watchGen++;
   if ($("asrBox")) replayMode = $("asrBox").checked ? "asr" : "scripted";  // read before the start card goes
-  audioCtx ||= new AudioContext(); startWatch(); send({type: "start_call", mode: replayMode});
+  audioCtx ||= new AudioContext(); startWatch(); sendFresh("start", {type: "start_call", mode: replayMode});
 }
 // leaving Watch ends its call: nothing from it may write into Talk's panel, or finish later
 const START_HTML = $("wText").innerHTML;
 let watchGen = 0;
 function leaveWatch() {
-  watchGen++; send({type: "end_call"}); startWatch(false);
+  watchGen++; sendFresh("end", {type: "end_call"}); startWatch(false);
   $("wBar").hidden = true; $("wText").innerHTML = START_HTML; bindStart();
 }
 function bindStart() {
@@ -661,7 +737,7 @@ $("againBtn").onclick = playCall;
 $("noCall2Btn").onclick = () => noCall();
 async function noCall() {
   const gen = ++watchGen;
-  startWatch(false); send({type: "reset"}); noCallRun = true; renderState();
+  startWatch(false); sendFresh("reset", {type: "reset"}); noCallRun = true; renderState();
   $("wWho").textContent = "No call"; $("wSub").textContent = "Maria sends the same transfer on her own"; $("wTimer").textContent = "";
   $("wText").innerHTML = `<div class="start"><h2>No call, no pressure</h2><p>Maria sends the same 40,000 USDC to the same address. The guard adds no step.</p></div>`;
   const alive = () => gen === watchGen;
@@ -784,7 +860,7 @@ registerProcessor("mic", Mic);`;
 
 async function startLive(i) {
   script = i >= 0 ? CALLS[i] : null; lineIdx = 0;
-  resetArc(); send({type: "reset"}); openEl = null; avaEl = null; $("tText").innerHTML = ""; warn("");
+  resetArc(); sendFresh("reset", {type: "reset"}); openEl = null; avaEl = null; $("tText").innerHTML = ""; warn("");
   audioCtx ||= new AudioContext(); await audioCtx.resume();
   let stream;
   try { stream = await openMic($("micSel").value || localStorage.getItem("micId")); }
@@ -820,7 +896,7 @@ function liveTick() {
 }
 function onAva(text) {
   if (!avaEl) {
-    avaEl = document.createElement("div"); avaEl.className = "turn ava";
+    avaEl = document.createElement("div"); avaEl.className = "turn ava"; avaEl.dataset.spk = "agent";
     avaEl.innerHTML = `<div class="spk">AVA</div><div class="bubble"></div>`; $("tText").insertBefore(avaEl, openEl);
   }
   const b = avaEl.querySelector(".bubble"); b.textContent += (b.textContent && !/\s$/.test(b.textContent) ? " " : "") + text; $("tText").scrollTop = 1e9;

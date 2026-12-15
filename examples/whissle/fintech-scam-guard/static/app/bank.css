@@ -80,6 +80,7 @@
 .bk-badge.bk-g-payee{--bk-k:var(--bk-payee)} .bk-badge.bk-g-org{--bk-k:var(--bk-org)} .bk-badge.bk-g-money{--bk-k:var(--bk-money)}
 .bk-badge.bk-s-mismatch{--bk-k:var(--amber)}
 .bk-badge.bk-s-unknown{--bk-k:var(--mute)}
+.bk-badge.bk-by-caller{background:transparent;border-style:dashed}
 .bk-badge-mini{padding:2px;margin-left:3px;width:18px;height:18px;justify-content:center}
 .bk-badge:hover{background:color-mix(in srgb,var(--bk-k) 22%,transparent)}
 .bk-badge:focus-visible{outline:2px solid var(--bk-k);outline-offset:2px}

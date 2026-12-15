@@ -101,7 +101,7 @@ export function renderProfile(el, msg) {
       </li>`).join("")}</ul></section>` : ""}
 
     ${payees.length ? `<section class="${NS}-pf-sec"><h4>Payees</h4><ul class="${NS}-rows ${NS}-rows-tight">${payees.map((p, i) => `
-      <li class="${NS}-row" data-field="payees[${esc(p.id || i)}] payees[${i}]">
+      <li class="${NS}-row" data-field="payees[${esc(p.id || i)}] payees[${i}]" data-name="${esc(p.name || "")}">
         <span class="${NS}-row-main"><b>${esc(p.name || p.label)}</b></span>
         <small class="${NS}-rel">${esc([p.label !== p.relation ? p.label : null, p.relation].filter(Boolean).join(" · "))}</small>
       </li>`).join("")}</ul></section>` : ""}
@@ -119,9 +119,12 @@ export function markProfileLinks(profileEl, items) {
   if (!profileEl) return;
   for (const l of items || []) {
     if (!l?.field || !["verified", "known"].includes(l.status)) continue;
+    // the page profile may carry no payee ids: a payee link also matches its row by name
+    const name = ["payee", "merchant"].includes(l.kind) ? String(l.display || "").split(" · ")[0].trim() : "";
     for (const row of profileEl.querySelectorAll("[data-field]")) {
       const keys = row.dataset.field.split(" ");
-      if (keys.some(k => l.field === k || l.field.startsWith(k + ".") || l.field.startsWith(k + "["))) row.classList.add(`${NS}-linked`);
+      if (keys.some(k => l.field === k || l.field.startsWith(k + ".") || l.field.startsWith(k + "[")) ||
+          (name && row.dataset.name === name)) row.classList.add(`${NS}-linked`);
     }
   }
 }
@@ -232,7 +235,9 @@ function apply(root, st) {
       keep.add(id);
       const last = toks[toks.length - 1];
       let badge = root.querySelector(`#${CSS.escape(id)}`);
-      const sig = `${link.status}|${link.kind}|${link.display}|${link.label || ""}`;
+      // the other party saying the customer's details proves nothing about who they are
+      const byCaller = link.speaker === "caller" && link.status === "verified";
+      const sig = `${link.status}|${link.kind}|${link.display}|${link.label || ""}|${byCaller}`;
       if (!badge) {
         badge = document.createElement("button");
         badge.type = "button"; badge.id = id;
@@ -246,13 +251,14 @@ function apply(root, st) {
         badge.dataset.sig = sig;
         const status = link.status || "info";
         const inline = ["verified", "known", "mismatch"].includes(status);
-        const ic = status === "mismatch" ? "warn" : status === "unknown" ? "q" : inline ? "check" : "dot";
-        badge.className = `${NS}-badge ${NS}-g-${group} ${NS}-s-${status}${inline ? "" : ` ${NS}-badge-mini`}`;
-        badge.innerHTML = `${icon(ic)}${inline ? `<span>${esc(shortLabel(link))}</span>` : ""}`;
+        const ic = status === "mismatch" ? "warn" : status === "unknown" ? "q" : byCaller ? "ring" : inline ? "check" : "dot";
+        badge.className = `${NS}-badge ${NS}-g-${group} ${NS}-s-${status}${byCaller ? ` ${NS}-by-caller` : ""}${inline ? "" : ` ${NS}-badge-mini`}`;
+        badge.innerHTML = `${icon(ic)}${inline ? `<span>${esc(shortLabel(link))}${byCaller ? " · caller said" : ""}</span>` : ""}`;
         const conf = link.confidence != null ? ` Confidence ${pct(link.confidence)}.` : "";
-        badge.setAttribute("aria-label", `${link.display || shortLabel(link)}. ${STATUS_SENTENCE[status] || ""}${conf}`);
+        const said = byCaller ? "Said by the caller, so it verifies no one." : STATUS_SENTENCE[status] || "";
+        badge.setAttribute("aria-label", `${link.display || shortLabel(link)}. ${said}${conf}`);
         badge.dataset.tip = link.display || shortLabel(link);
-        badge.dataset.tipSub = `${STATUS_SENTENCE[status] || ""}${conf}`;
+        badge.dataset.tipSub = `${said}${conf}`;
       }
       if (last.nextElementSibling !== badge || badge.previousSibling !== last) last.after(badge);
     }
@@ -367,14 +373,14 @@ export function renderAssist(el, msg) {
   part("read").innerHTML = rows.filter(([, xs]) => xs.length).map(([k, xs]) => `
     <div class="${NS}-rd"><span class="${NS}-rd-k">${k}</span>
       <div class="${NS}-rd-v">${xs.map((x, i) => `
-        <div class="${NS}-rd-item${i ? ` ${NS}-rd-alt` : ""}"><span>${esc(human(x.tag))}</span>${x.p != null ? `<em>${pct(x.p)}</em>
+        <div class="${NS}-rd-item${i || x.label === null ? ` ${NS}-rd-alt` : ""}"><span>${esc(x.label || human(x.tag))}</span>${x.p != null ? `<em>${pct(x.p)}</em>
         <span class="${NS}-meter" aria-hidden="true"><i style="width:${pct(x.p)}"></i></span>` : ""}</div>`).join("")}
-      </div></div>`).join("") || `<p class="${NS}-empty">Listening…</p>`;
+      </div></div>`).join("") || `<p class="${NS}-empty">Reads each sentence as it closes.</p>`;
 
   const topic = part("topic");
-  topic.hidden = !msg.topic; topic.textContent = msg.topic || "";
+  topic.hidden = !msg.topic; topic.textContent = msg.topic_label || human(msg.topic || "");
 
-  const trendText = typeof msg.trend === "string" ? msg.trend : msg.trend?.text;
+  const trendText = typeof msg.trend === "string" ? msg.trend : msg.trend?.summary || msg.trend?.text;
   const tr = part("trend");
   tr.hidden = !trendText;
   tr.innerHTML = trendText ? `<span class="${NS}-trend-k">Trend</span> ${esc(trendText)}` : "";
