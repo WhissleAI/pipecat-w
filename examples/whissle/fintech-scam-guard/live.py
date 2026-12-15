@@ -1,0 +1,303 @@
+"""A live call with the wallet's guarded voice agent, from the browser's microphone.
+
+    mic ──▶ websocket transport ──▶ [Speechmatics STT] ──▶ ArcTaggerProcessor (redact) ──▶ PageSink
+        ──▶ user aggregator ──▶ [Qwen LLM] ──▶ [Speechmatics TTS] ──▶ websocket transport ──▶ speaker
+
+Arc Tagger stands between the words and the agent: the LLM's context is built from the
+redacted transcriptions only, and each user turn carries Arc's read-out of it (scam,
+PII-request and other safety signals, intent, emotion) as perception, so the agent can
+act on it. The send gate reads the same turns, so pressing Send in the wallet during the
+call is checked against what was said.
+"""
+
+import array
+import json
+import math
+import os
+import time
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+import aiohttp
+from agent import AGENT_PROMPT, AgentSession, MockBank
+from fastapi import WebSocket
+from gate import SendGate
+from loguru import logger
+from turn_guard import TurnGuard, load_arc_guard
+
+from pipecat.frames.frames import (
+    ErrorFrame,
+    Frame,
+    InputAudioRawFrame,
+    InterimTranscriptionFrame,
+    InterruptionFrame,
+    LLMFullResponseEndFrame,
+    LLMMessagesAppendFrame,
+    LLMRunFrame,
+    OutputAudioRawFrame,
+    TranscriptionFrame,
+    TTSStoppedFrame,
+    TTSTextFrame,
+)
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.pipeline.worker import PipelineParams, PipelineWorker
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from pipecat.serializers.base_serializer import FrameSerializer
+from pipecat.services.speechmatics.stt import SpeechmaticsSTTService, TurnDetectionMode
+from pipecat.services.speechmatics.tts import SpeechmaticsTTSService
+from pipecat.services.whissle.arc_tagger import ArcTaggerProcessor
+from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
+from pipecat.workers.runner import WorkerRunner
+
+Send = Callable[[dict], Awaitable[None]]
+RATE = 16000
+
+class PcmSerializer(FrameSerializer):
+    """The page's wire format: binary messages are 16 kHz mono PCM16, both ways.
+
+    An interruption is sent as the text ``{"type": "interrupt"}``, so the page drops
+    the agent audio it has queued.
+    """
+
+    def __init__(self):
+        super().__init__(FrameSerializer.InputParams(audio_in_sample_rate=RATE, audio_out_sample_rate=RATE))
+
+    async def serialize(self, frame: Frame) -> list[str | bytes]:
+        if isinstance(frame, OutputAudioRawFrame):
+            return [await self._resample_audio_out(frame)]
+        if isinstance(frame, InterruptionFrame):
+            return [json.dumps({"type": "interrupt"})]
+        return []
+
+    async def deserialize(self, data: str | bytes) -> list[Frame]:
+        if isinstance(data, bytes) and data:
+            audio = await self._resample_audio_in(data)
+            return [InputAudioRawFrame(audio=audio, sample_rate=self._sample_rate, num_channels=1)]
+        return []
+
+
+class CallStats:
+    """Counts and levels for one call, logged and shown on the page; never any text."""
+
+    def __init__(self, send: Send):
+        self._send = send
+        self.audio_s = 0.0
+        self.peak_db = -120.0
+        self.interim = self.final = self.replies = self.errors = 0
+        self.arc_words = lambda: 0
+        self._last = time.monotonic()
+        self._window_peak = -120.0
+
+    def audio(self, pcm: bytes, rate: int):
+        self.audio_s += len(pcm) / 2 / rate
+        samples = array.array("h", pcm[: len(pcm) // 2 * 2])
+        if samples:
+            rms = math.sqrt(sum(x * x for x in samples) / len(samples)) / 32768
+            db = 20 * math.log10(rms) if rms > 0 else -120.0
+            self._window_peak = max(self._window_peak, db)
+
+    async def tick(self, force: bool = False):
+        now = time.monotonic()
+        if not force and now - self._last < 3:
+            return
+        self._last = now
+        self.peak_db, self._window_peak = self._window_peak, -120.0
+        line = (f"live: mic {self.audio_s:.1f}s in, loudest {self.peak_db:.0f} dBFS (3 s); "
+                f"STT {self.interim} interim / {self.final} final; agent replies {self.replies}; "
+                f"Arc stream {self.arc_words()} agent words in context; errors {self.errors}")
+        logger.info(line)
+        await self._send({"type": "live_stats", "audio_s": round(self.audio_s, 1), "peak_db": round(self.peak_db),
+                          "interim": self.interim, "final": self.final, "replies": self.replies,
+                          "errors": self.errors})
+
+
+class Probe(FrameProcessor):
+    """Feeds the call's stats from one point of the pipeline."""
+
+    def __init__(self, stats: CallStats, where: str, **kwargs):
+        super().__init__(**kwargs)
+        self._stats = stats
+        self._where = where
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        st = self._stats
+        if self._where == "mic" and isinstance(frame, InputAudioRawFrame):
+            st.audio(frame.audio, frame.sample_rate)
+            await st.tick()
+        elif self._where == "stt":
+            if isinstance(frame, InterimTranscriptionFrame):
+                st.interim += 1
+            elif isinstance(frame, TranscriptionFrame):
+                st.final += 1
+        elif self._where == "llm" and isinstance(frame, LLMFullResponseEndFrame):
+            st.replies += 1
+        if isinstance(frame, ErrorFrame):
+            st.errors += 1
+            logger.warning(f"live: {self._where}: {str(frame.error)[:160]}")
+        await self.push_frame(frame, direction)
+
+
+class AgentWords(FrameProcessor):
+    """Shows the agent's words on the page as they are spoken, and feeds them to Arc.
+
+    What the caller heard goes into the caller's Arc stream as context (``add_context``)
+    when the agent stops or is cut off, so Arc's state runs through the whole dialogue.
+    """
+
+    def __init__(self, send: Send, arc: ArcTaggerProcessor | None = None,
+                 agent: AgentSession | None = None, correct: Callable[[str], Awaitable[None]] | None = None,
+                 **kwargs):
+        super().__init__(**kwargs)
+        self._send = send
+        self._arc = arc
+        self._agent = agent
+        self._correct = correct
+        self._spoken: list[str] = []
+
+    async def _flush(self):
+        if not self._spoken:
+            return
+        text, self._spoken = " ".join(self._spoken), []
+        if self._arc:
+            await self._arc.add_context(text, speaker="agent")
+        # action integrity: a claimed action must have its tool call behind it
+        fix = await self._agent.check_reply(text) if self._agent else None
+        if fix and self._correct:
+            await self._correct(fix)
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, TTSTextFrame):
+            self._spoken.append(frame.text)
+            await self._send({"type": "live_agent_text", "text": frame.text})
+        elif isinstance(frame, TTSStoppedFrame):
+            await self._flush()
+        elif isinstance(frame, InterruptionFrame):
+            await self._flush()  # only what was spoken before the cut
+            await self._send({"type": "live_agent_interrupted"})
+        await self.push_frame(frame, direction)
+
+
+async def run_live_call(
+    socket: WebSocket,
+    *,
+    send: Send,
+    gate: SendGate,
+    make_sink: Callable[[], Any],
+    arc_kwargs: dict[str, Any],
+    bank: MockBank,
+    on_agent: Callable[[AgentSession | None], None] = lambda _a: None,
+):
+    """Run one live call on ``socket`` until the page hangs up."""
+    stt_key = os.environ["SPEECHMATICS_API_KEY"]
+    transport = FastAPIWebsocketTransport(
+        websocket=socket,
+        params=FastAPIWebsocketParams(
+            audio_in_enabled=True,
+            audio_out_enabled=True,
+            audio_in_sample_rate=RATE,
+            audio_out_sample_rate=RATE,
+            serializer=PcmSerializer(),
+        ),
+    )
+    async with aiohttp.ClientSession() as session:
+        stt = SpeechmaticsSTTService(
+            api_key=stt_key,
+            sample_rate=RATE,
+            settings=SpeechmaticsSTTService.Settings(model=SpeechmaticsSTTService.Model.LINDEN_1,
+                turn_detection_mode=TurnDetectionMode.VAD, enable_partials=True),
+        )
+        arc = ArcTaggerProcessor(redact=True, vault=True, per_word=True, **arc_kwargs)
+        agent = AgentSession(bank, gate, arc.vault, send)
+        on_agent(agent)
+        sink = make_sink()
+        llm = _llm(AGENT_PROMPT)
+        tts = SpeechmaticsTTSService(
+            api_key=stt_key,
+            aiohttp_session=session,
+            sample_rate=RATE,
+            settings=SpeechmaticsTTSService.Settings(voice=os.environ.get("AGENT_VOICE", "sarah")),
+        )
+        context = LLMContext(tools=agent.tools())
+        user_aggregator, assistant_aggregator = LLMContextAggregatorPair(context)
+        guard = TurnGuard(agent, arc, send, adapter=load_arc_guard())
+
+        async def correct(fix: str):
+            await worker.queue_frame(LLMMessagesAppendFrame(messages=[{"role": "user", "content": fix}], run_llm=True))
+
+        stats = CallStats(send)
+        stats.arc_words = lambda: arc.context_words
+        pipeline = Pipeline([
+            transport.input(),
+            Probe(stats, "mic"),
+            stt,
+            Probe(stats, "stt"),
+            arc,  # the redaction boundary: everything after it is redacted
+            sink,
+            guard,  # the guard graph: which tools Ava sees this turn, and why
+            user_aggregator,
+            llm,
+            Probe(stats, "llm"),
+            tts,
+            AgentWords(send, arc, agent, correct),
+            transport.output(),
+            assistant_aggregator,
+        ])
+        worker = PipelineWorker(
+            pipeline,
+            params=PipelineParams(
+                audio_in_sample_rate=RATE, audio_out_sample_rate=RATE, enable_expressive_conversation=True
+            ),
+            idle_timeout_secs=None,
+        )
+        runner = WorkerRunner(handle_sigint=False)
+
+        @transport.event_handler("on_client_connected")
+        async def on_connected(_transport, _client):
+            gate.call_active = True
+            await send({"type": "call_started", "mode": "live"})
+            context.add_message({"role": "user", "content": "(The call just connected. Greet me in one short sentence.)"})
+            await worker.queue_frames([LLMRunFrame()])
+
+        @transport.event_handler("on_client_disconnected")
+        async def on_disconnected(_transport, _client):
+            gate.call_active = False
+            await runner.cancel()
+
+        await runner.add_workers(worker)
+        logger.info("Live call started")
+        await runner.run()
+        await stats.tick(force=True)
+        on_agent(None)
+        logger.info("Live call ended")
+
+
+def _llm(prompt: str):
+    from guardian import QWEN_MODEL
+
+    model = os.environ.get("AGENT_MODEL") or os.environ.get("GUARDIAN_MODEL")
+    if os.environ.get("DASHSCOPE_API_KEY"):
+        from pipecat.services.qwen.llm import QwenLLMService
+
+        return QwenLLMService(
+            api_key=os.environ["DASHSCOPE_API_KEY"],
+            base_url=os.environ.get("DASHSCOPE_BASE_URL") or "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            settings=QwenLLMService.Settings(
+                model=model or QWEN_MODEL,
+                system_instruction=prompt,
+                max_tokens=200,
+                extra={"extra_body": {"enable_thinking": False}},
+            ),
+        )
+    from pipecat.services.google.llm import GoogleLLMService
+
+    key = os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY")
+    if not key:
+        raise RuntimeError("A live call needs an LLM: set DASHSCOPE_API_KEY (or GOOGLE_API_KEY)")
+    return GoogleLLMService(
+        api_key=key,
+        settings=GoogleLLMService.Settings(system_instruction=prompt, **({"model": model} if model else {})),
+    )
