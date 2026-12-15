@@ -36,6 +36,7 @@ import wave
 from pathlib import Path
 
 import uvicorn
+from bank.session import BankSession
 from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
@@ -158,9 +159,11 @@ class PageSink(FrameProcessor):
     """
 
     def __init__(self, send, gate: SendGate, default_role: str | None = None, only_role: str | None = None,
-                 adapter=None, **kwargs):
+                 adapter=None, bank=None, **kwargs):
         super().__init__(**kwargs)
         self._send = send
+        self._bank = bank  # the call's BankSession: links, verification, assist, documents
+        self.bank = bank
         self._gate = gate
         self._default_role = default_role  # the speaker when the STT service gives none
         self._only_role = only_role  # one person on this side of the call: every label is them
@@ -198,7 +201,8 @@ class PageSink(FrameProcessor):
         tokens = []
         for t in frame.tokens:
             tok = {"text": t["text"], "action": t.get("action"), "family": t.get("family"),
-                   "tag": (t.get("tag") or "").rsplit(".", 1)[-1] or None}
+                   "tag": (t.get("tag") or "").rsplit(".", 1)[-1] or None,
+                   "start": t.get("start"), "end": t.get("end")}  # Arc stream positions, for entity links
             if not tok["action"]:
                 hl = next((s["family"] for s in self._spans if s["start"] <= t["start"] < s["end"]), None)
                 tok["hl"] = hl
@@ -257,6 +261,8 @@ class PageSink(FrameProcessor):
             "utterances": utterances, "current": _top((upd.get("current") or {}).get("safety"), 0.3, 5),
             "meter": self._gate.meter(), "counts": self.counts, "steps": steps[-12:],
         })
+        if self._bank:
+            await self._bank.on_tags(frame, speaker)
 
 
 def _quote(words: list[str | None]) -> str:
@@ -428,10 +434,12 @@ def build_app(args) -> FastAPI:
                 model_dir=args.model,
                 lib_path=args.lib,
                 config=ARCTAG_HOME / "configs" / "contact_center.json",
-                redact=True,
+                redact=True, vault=True,  # the vault: originals for linking, kept on this machine
                 known_pii=CUSTOMER, mask_codes=True, per_word=True,
             )
-            sink = PageSink(send, gate, adapter=state.setdefault("arc_guard", load_arc_guard()))
+            bank = BankSession(send, "watch", vault=arc.vault)
+            await bank.start()
+            sink = PageSink(send, gate, adapter=state.setdefault("arc_guard", load_arc_guard()), bank=bank)
             state["sink"] = sink
             worker = PipelineWorker(Pipeline([*head, arc, sink]),
                                     params=PipelineParams(audio_in_sample_rate=16000), idle_timeout_secs=None)
@@ -498,8 +506,11 @@ def build_app(args) -> FastAPI:
             gate.reset()
             gate.other_party = None  # your own words count: you are the one on the call
 
-        def make_sink():
-            sink = PageSink(session["send"], gate, only_role="user")
+        async def make_sink(arc):
+            bank = BankSession(session["send"], "talk", vault=arc.vault)
+            await bank.start()
+            state["bank"] = bank
+            sink = PageSink(session["send"], gate, only_role="user", bank=bank)
             state["sink"] = sink
             return sink
 

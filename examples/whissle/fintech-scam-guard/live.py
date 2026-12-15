@@ -213,7 +213,7 @@ async def run_live_call(
         arc = ArcTaggerProcessor(redact=True, vault=True, per_word=True, **arc_kwargs)
         agent = AgentSession(bank, gate, arc.vault, send)
         on_agent(agent)
-        sink = make_sink()
+        sink = await make_sink(arc)
         llm = _llm(AGENT_PROMPT)
         tts = SpeechmaticsTTSService(
             api_key=stt_key,
@@ -223,7 +223,7 @@ async def run_live_call(
         )
         context = LLMContext(tools=agent.tools())
         user_aggregator, assistant_aggregator = LLMContextAggregatorPair(context)
-        guard = TurnGuard(agent, arc, send, adapter=load_arc_guard())
+        guard = TurnGuard(agent, arc, send, adapter=load_arc_guard(), bank=getattr(sink, "bank", None))
 
         async def correct(fix: str):
             await worker.queue_frame(LLMMessagesAppendFrame(messages=[{"role": "user", "content": fix}], run_llm=True))

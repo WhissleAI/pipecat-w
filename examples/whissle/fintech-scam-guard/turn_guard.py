@@ -99,9 +99,10 @@ def load_arc_guard():
 
 class TurnGuard(FrameProcessor):
     def __init__(self, agent: AgentSession, arc: ArcTaggerProcessor, send, adapter=None, mode: str | None = None,
-                 **kwargs):
+                 bank=None, **kwargs):
         super().__init__(**kwargs)
         self._agent = agent
+        self._bank = bank  # the call's BankSession: hears the route, gives Ava value-free bank state
         self._send = send
         self._adapter = adapter  # an ArcGuard runtime (arc-guard-adapters), or None
         mode = mode or MODE
@@ -144,6 +145,11 @@ class TurnGuard(FrameProcessor):
             await self.push_frame(LLMSetToolsFrame(tools=tools))
         if decision["guidance"]:
             frame.text = f"(Guard: {decision['guidance']}) {frame.text}"
+        if self._bank:
+            self._bank.on_guard(decision)
+        note = self._bank.llm_note() if self._bank else None  # verification, links, next step: no values
+        if note:
+            frame.text = f"(Bank: {note}) {frame.text}"
         off = sorted(set(agent.tool_names()) - set(decision["allowed"]))
         logger.info(f"guard: {decision['route']} ({decision['level']}), {len(off)} tools off"
                     + (f"; adapters (shadow) would: {shadow}" if shadow else ""))
