@@ -498,3 +498,16 @@ def test_only_a_bare_matching_identity_answer_is_spared_from_scam_signs(line, pr
         return seen
 
     assert asyncio.run(go()) == [proved]
+
+
+def test_small_talk_and_identity_answers_bring_up_no_articles():
+    _, sent, _ = asyncio.run(_run([("user", "Okay. I'm pressing send."),
+                                   ("user", "This is Maria Lopez, and my card ends in four four one two."),
+                                   ("user", "What does it cost to send money?")], "talk", known_pii(PROFILE)))
+    rag = [m for m in sent if m["type"] == "rag"]
+    assert [m["query_masked"] for m in rag] == ["What does it cost to send money?"]
+
+
+def test_a_first_name_is_shown_as_it_was_said():
+    _, sent, _ = asyncio.run(_run([("user", "Oh. Yes, this is Maria. Is something wrong?")], "watch", known_pii(PROFILE)))
+    assert [i["said"] for m in sent if m["type"] == "entities" for i in m["items"]] == ["Maria"]

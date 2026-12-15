@@ -22,6 +22,8 @@ from .verify import Verification
 HERE = Path(__file__).parent
 LINK_FAMILIES = {"entity", "number", "pii"}
 MIN_QUERY_WORDS = 4  # shorter sentences ("Okay.", "Yes, please.") don't search
+#: Weaker matches are noise: 98% of right answers in test_rag.py's questions score above this.
+MIN_SCORE = 0.30
 
 NAME_SPANS = {"entity.mention.person", "safety.pii.private_name"}
 NOT_NAMES = {"ava", "i", "my", "copy"}  # Ava is the assistant; the rest are Arc's misreadings
@@ -328,7 +330,12 @@ class BankSession:
         self.links += links
         self._turn_links = links
         if links:
-            await self.send({"type": "entities", "speaker": speaker, "final": True, "items": links})
+            shown = [  # "Maria" on the page stays "Maria": the full name was not given
+                {**lk, "said": " ".join(words[lk["start"] - lo : lk["end"] - lo]).strip(" .,?!")}
+                if lk.get("field") == "customer.aliases" else lk
+                for lk in links
+            ]  # fmt: skip
+            await self.send({"type": "entities", "speaker": speaker, "final": True, "items": shown})
         snap = self.verify.snapshot()
         if changed or snap["level"] != self._level:
             self._level = snap["level"]
@@ -337,17 +344,20 @@ class BankSession:
         hits, gated = [], None
         text = frame.text or ""
         idx = doc_index()
-        if idx and len(text.split()) >= MIN_QUERY_WORDS:
+        if idx and len(text.split()) >= MIN_QUERY_WORDS and not self.identity_answer(text, speaker):
             scopes = ("general", "account") if self.verify.allows("account") else ("general",)
             try:
                 hits = idx.search(text, k=3, scopes=scopes)
             except Exception as e:
                 logger.warning(f"document search failed: {e}")
+            if idx.embedder is not None:
+                hits = [h for h in hits if h["score"] >= MIN_SCORE]
             if any(h.get("locked") for h in hits):
                 gated = "Verify the caller to open account documents"
             self.last_hits = hits
-            await self.send({"type": "rag", "speaker": speaker, "query_masked": text,
-                             "hits": hits, "gated": gated})
+            if hits:  # "okay, one moment" finds nothing: the last articles stay up
+                await self.send({"type": "rag", "speaker": speaker, "query_masked": text,
+                                 "hits": hits, "gated": gated})
 
         for utt in upd.get("utterances") or []:
             self.last_assist = self.assist.observe(utt, speaker, links, snap, self.route, hits)

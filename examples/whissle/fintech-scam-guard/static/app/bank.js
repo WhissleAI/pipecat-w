@@ -157,7 +157,7 @@ const SHOWN = new Set(["person", "payee", "merchant", "card", "phone", "email", 
 function resolvedValue(l) {
   if (!SHOWN.has(l.kind)) return null;
   if (!(["verified", "known"].includes(l.status) || (l.kind === "person" && l.status === "unknown"))) return null;
-  const v = String(l.display || "").split(" · ")[0].trim();
+  const v = String(l.said || l.display || "").split(" · ")[0].trim();
   return v && !v.includes("[") ? v : null;
 }
 function showMask(tok) {

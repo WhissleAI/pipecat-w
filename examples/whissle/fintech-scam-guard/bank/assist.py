@@ -901,7 +901,7 @@ class LiveAssist:
                 "Offer a person and the 988 line",
                 "Be gentle. Offer a person now and the 988 Suicide and "
                 "Crisis Lifeline (call or text 988). Do not discuss money.",
-                why or "topic: crisis",
+                why or "topic: person in crisis",
                 "now",
             )
 
@@ -934,7 +934,7 @@ class LiveAssist:
                 " · ".join(
                     [f"Arc: {_short(t)} {p:.2f}" for t, p in cues]
                     + ([f"route: {route}"] if route else [])
-                    + ([f"topic: {topic}"] if topic == "scam_report" else [])
+                    + ([f"topic: {TOPICS[topic].lower()}"] if topic == "scam_report" else [])
                 )
                 or "scam signs earlier in the call"
             )
@@ -953,7 +953,7 @@ class LiveAssist:
                 x
                 for x in (
                     f"route: {route}" if route else "",
-                    f"topic: {topic}" if topic == "scam_report" else "",
+                    f"topic: {TOPICS[topic].lower()}" if topic == "scam_report" else "",
                     "scam story words" if self.scam_words and topic != "scam_report" else "",
                     "scam signs earlier in the call" if earlier else "",
                 )
@@ -1006,7 +1006,7 @@ class LiveAssist:
                     "number on file",
                     "Identity check failed: do not act on the account. Offer a callback to the "
                     "number on file.",
-                    f"verify: failed · topic: {topic}",
+                    f"verify: failed · topic: {TOPICS[topic].lower()}",
                     "now",
                 )
             elif not verified:
@@ -1019,7 +1019,7 @@ class LiveAssist:
                     "verify",
                     f"Verify identity: {ask}",
                     f"Verify identity first: {ask}.",
-                    f"{arc_i} · topic: {topic} · verify: {level}",
+                    f"{arc_i} · topic: {TOPICS[topic].lower()} · verify: {level}",
                     "now",
                 )
 
