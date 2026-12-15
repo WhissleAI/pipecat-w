@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
 from bank.rag import DEFAULT_MODEL_DIR, DocIndex, Embedder, WordPiece, parse_doc, unmask
 
 DOCS = Path(__file__).parent / "docs"

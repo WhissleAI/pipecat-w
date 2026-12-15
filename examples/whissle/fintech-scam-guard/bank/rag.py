@@ -27,8 +27,9 @@ from pathlib import Path
 import numpy as np
 from loguru import logger
 
-DEFAULT_MODEL_DIR = (
-    "/Users/karan/Desktop/work/whissle/live_assist/ask_the_moon/model_server/models/minilm"
+# MiniLM in a sibling checkout of ask_the_moon (not shipped here); set BANK_EMBED_MODEL_DIR elsewhere
+DEFAULT_MODEL_DIR = str(
+    Path(__file__).resolve().parents[6] / "ask_the_moon" / "model_server" / "models" / "minilm"
 )
 MODEL_FILES = ("model.int8.onnx", "model.onnx")
 MAX_TOKENS = 256
