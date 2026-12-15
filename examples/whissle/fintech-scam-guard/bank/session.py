@@ -24,6 +24,68 @@ MIN_QUERY_WORDS = 4  # shorter sentences ("Okay.", "Yes, please.") don't search
 
 Send = Callable[[dict], Awaitable[None]]
 
+_DIGIT_WORDS = {"0": ["zero", "oh"], "1": ["one"], "2": ["two"], "3": ["three"], "4": ["four"],
+                "5": ["five"], "6": ["six"], "7": ["seven"], "8": ["eight"], "9": ["nine"]}
+_TENS = {"2": "twenty", "3": "thirty", "4": "forty", "5": "fifty", "6": "sixty", "7": "seventy", "8": "eighty",
+         "9": "ninety"}
+_TEENS = {"10": "ten", "11": "eleven", "12": "twelve", "13": "thirteen", "14": "fourteen", "15": "fifteen",
+          "16": "sixteen", "17": "seventeen", "18": "eighteen", "19": "nineteen"}
+
+
+def _say_pair(two: str) -> str | None:
+    """"44" -> "forty four", "12" -> "twelve"; None for 0x (said digit by digit)."""
+    if two in _TEENS:
+        return _TEENS[two]
+    if two[0] in _TENS:
+        return _TENS[two[0]] + ("" if two[1] == "0" else " " + _DIGIT_WORDS[two[1]][0])
+    return None
+
+
+def _spoken(digits: str) -> list[str]:
+    """Common ways a caller says a digit string: digit by digit (zero or oh), and in pairs."""
+    out = [" ".join(_DIGIT_WORDS[d][0] for d in digits), " ".join(_DIGIT_WORDS[d][-1] for d in digits)]
+    if len(digits) == 4:
+        a, b = _say_pair(digits[:2]), _say_pair(digits[2:])
+        if a and b:
+            out.append(f"{a} {b}")
+    return list(dict.fromkeys(out))
+
+
+def known_pii(profile: dict) -> dict[str, list[str]]:
+    """Every value on file, in the forms people say it, for Arc's ``known_pii``: these are
+    masked wherever they appear, whether or not the model spots them."""
+    c = profile["customer"]
+    names = [c["name"], *c.get("aliases", []), *c["name"].split()]
+    for p in profile.get("payees", []):
+        names.append(p["name"])
+        if p.get("relation") in ("brother", "sister", "mother", "father", "son", "daughter", "friend"):
+            names.append(p["name"].split()[0])  # people: the first name alone too
+    cards = [k["last4"] for k in profile.get("cards", [])] + [a["last4"] for a in profile.get("accounts", []) if a.get("last4")]
+    phone = "".join(ch for ch in c.get("phone", "") if ch.isdigit())
+    y, m, d = c["dob"].split("-")
+    month = ["", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
+             "november", "december"][int(m)]
+    day = int(d)
+    day_word = {1: "first", 2: "second", 3: "third", 5: "fifth", 8: "eighth", 9: "ninth", 12: "twelfth"}.get(
+        day, None) or (_TEENS.get(str(day), "") + "th" if 10 <= day <= 19 else str(day))
+    year_words = f"nineteen {_say_pair(y[2:])}" if y.startswith("19") else y
+    dob = [c["dob"], f"{int(m)}/{day}/{y}", f"{m}/{d}/{y}", f"{month} {day} {y}", f"{month} {day_word} {year_words}",
+           f"{day_word} of {month} {year_words}", f"{day_word} of {month} in {year_words}",
+           f"{month} {day_word} {_say_pair(y[2:])}"]
+    street = c.get("address", "").split(",")[0]
+    num, _, rest = street.partition(" ")
+    address = [street] + ([f"{_say_pair(num)} {rest}"] if len(num) == 2 and _say_pair(num) else []) + [c.get("address", "")]
+    email = c.get("email", "")
+    user, _, host = email.partition("@")
+    return {
+        "name": sorted(set(n for n in names if n), key=len, reverse=True),
+        "card": [x for last4 in dict.fromkeys(cards) for x in [last4, *_spoken(last4)]],
+        "phone": [phone, f"{phone[:3]} {phone[3:6]} {phone[6:]}", *_spoken(phone)] if phone else [],
+        "email": [email, f"{user.replace('.', ' dot ')} at {host.replace('.', ' dot ')}"] if email else [],
+        "address": [a for a in address if a],
+        "dob": dob,
+    }
+
 _INDEX = None  # one document index per process: the embeddings load once
 
 

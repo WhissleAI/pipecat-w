@@ -13157,7 +13157,7 @@
   },
   {
    "spk": "user",
-   "text": "I want to dispute a charge of eight hundred ninety nine dollars at QuickPay ElectroHub.",
+   "text": "I want to dispute a charge of eight hundred ninety nine dollars at ElectroHub Online.",
    "words": [
     "I",
     "want",
@@ -13172,8 +13172,8 @@
     "nine",
     "dollars",
     "at",
-    "QuickPay",
-    "ElectroHub."
+    "ElectroHub",
+    "Online."
    ],
    "spans": [
     {
@@ -13222,7 +13222,7 @@
      "family": "entity",
      "start": 13,
      "end": 15,
-     "text": "QuickPay ElectroHub.",
+     "text": "ElectroHub Online.",
      "score": 0.96843,
      "thr": 0.5,
      "src": "head",
@@ -13237,7 +13237,7 @@
     {
      "start": 0,
      "end": 15,
-     "text": "I want to dispute a charge of eight hundred ninety nine dollars at QuickPay ElectroHub.",
+     "text": "I want to dispute a charge of eight hundred ninety nine dollars at ElectroHub Online.",
      "intent": [
       {
        "tag": "intent.report_inform",

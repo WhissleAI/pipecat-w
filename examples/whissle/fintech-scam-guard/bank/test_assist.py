@@ -268,7 +268,7 @@ def test_merchant_link_offers_the_dispute_with_its_display():
     charge = next(c for c in ARC["talk_calls"] if c["id"] == "unknown_charge")
     outs = run_call(charge, verify=verify("verified"))
     s = next(s for s in outs[1]["suggestions"] if s["id"] == "dispute")
-    assert s["text"] == "Open a dispute for QuickPay ElectroHub ($899.00)"
+    assert s["text"] == "Open a dispute for ElectroHub Online ($899.00)"
     assert "merchant on file" in s["why"] and "899" not in s["text_llm"]
 
 
@@ -371,7 +371,7 @@ def _profile_values():
     }
     words |= {t["merchant"] for t in PROFILE["transactions"]} | {
         "ElectroHub",
-        "QuickPay",
+        "Online",
         "Greenview",
     }
     words = {w for w in words if len(w) >= 4 and w.lower() not in {"street", "rent", "landlord"}}

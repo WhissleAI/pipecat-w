@@ -116,7 +116,7 @@ def test_money_and_merchant(arc, profile):
     assert money["kind"] == "money" and money["status"] == "info"
     assert money["display"].startswith("$899.00")
     assert merchant["kind"] == "merchant" and merchant["status"] == "known"
-    assert merchant["display"] == "QuickPay ElectroHub · $899.00 on Dec 12"
+    assert merchant["display"] == "ElectroHub Online · $899.00 on Dec 12"
 
 
 def test_unknown_charge_resolves_partial_merchant_name(arc, profile):

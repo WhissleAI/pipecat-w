@@ -128,7 +128,7 @@ class MockBank:
         self.transactions = [
             {"id": "t1", "date": "Dec 13", "merchant": "Blue Bottle Coffee", "amount": -4.75},
             {"id": "t2", "date": "Dec 12", "merchant": "Lyft", "amount": -23.10},
-            {"id": "t3", "date": "Dec 12", "merchant": "QuickPay ElectroHub", "amount": -899.00},
+            {"id": "t3", "date": "Dec 12", "merchant": "ElectroHub Online", "amount": -899.00},
             {"id": "t4", "date": "Dec 10", "merchant": "Netflix", "amount": -15.49},
             {"id": "t5", "date": "Dec 1", "merchant": "Rent to landlord", "amount": -1800.00},
             {"id": "t6", "date": "Nov 30", "merchant": "Payroll, Acme Corp", "amount": 5200.00},

@@ -1,13 +1,13 @@
 ---
 id: acct-dispute-electrohub
-title: Your options for the QuickPay ElectroHub charge
+title: Your options for the ElectroHub Online charge
 scope: account
-tags: [dispute, electrohub, quickpay, unknown charge, my charge, 899, card purchase]
+tags: [dispute, electrohub, online, unknown charge, my charge, 899, card purchase]
 ---
-# Your options for the QuickPay ElectroHub charge
+# Your options for the ElectroHub Online charge
 
 ## The charge
-A card purchase of $899.00 at QuickPay ElectroHub was charged to your Visa debit card on Dec 12. It
+A card purchase of $899.00 at ElectroHub Online was charged to your Visa debit card on Dec 12. It
 is the largest card purchase on your account this month and the only one at this merchant.
 
 ## Your options

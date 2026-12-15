@@ -65,7 +65,7 @@ async def _run(lines: list[tuple[str, str]], screen: str):
 def test_the_customer_verifies_through_the_vault_on_masked_text():
     bank, sent, tags = asyncio.run(_run([("user", "Hi, this is Maria Lopez."),
                                    ("user", "My card ends in four four one two."),
-                                   ("user", "I want to dispute a charge of eight hundred ninety nine dollars at QuickPay ElectroHub.")],
+                                   ("user", "I want to dispute a charge of eight hundred ninety nine dollars at ElectroHub Online.")],
                                   "talk"))
     assert "Lopez" not in tags[0].text  # Arc masked it; the link came from the vault
     links = [i for m in sent if m["type"] == "entities" for i in m["items"]]

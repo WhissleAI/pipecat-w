@@ -36,7 +36,8 @@ import wave
 from pathlib import Path
 
 import uvicorn
-from bank.session import BankSession
+from bank.linker import load_profile
+from bank.session import BankSession, known_pii
 from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
@@ -71,7 +72,7 @@ load_dotenv(HERE / ".env")
 ARCTAG_HOME = Path(os.environ.get("ARCTAG_HOME", HERE / "arc-tagger-c"))
 TIMELINE = json.loads((HERE / "call_timeline.json").read_text())
 #: What the bank already knows about the account holder: masked on sight.
-CUSTOMER = json.loads((HERE / "call_script.json").read_text()).get("customer", {})
+CUSTOMER = known_pii(load_profile())  # every value on file, in the ways people say it
 HIGHLIGHT_FAMILIES = {"entity", "number"}
 #: Open pages, by session id: a live call's audio socket joins its page's session.
 SESSIONS: dict[str, dict] = {}

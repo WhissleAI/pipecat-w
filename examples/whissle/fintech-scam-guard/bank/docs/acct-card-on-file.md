@@ -16,6 +16,6 @@ in the app. Replacements are free on your Premier plan and arrive in 5 to 7 busi
 new number.
 
 ## Recent use
-Your recent card purchases include a coffee shop, a ride-share and a QuickPay ElectroHub purchase
+Your recent card purchases include a coffee shop, a ride-share and a ElectroHub Online purchase
 on Dec 12. Recurring charges on this card include a streaming subscription; update it if you
 replace the card.

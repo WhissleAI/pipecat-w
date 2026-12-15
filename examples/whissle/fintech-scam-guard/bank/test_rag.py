@@ -32,7 +32,7 @@ QUERIES = [
         True,
     ),
     (
-        "I want to dispute a charge of [MONEY] at QuickPay ElectroHub",
+        "I want to dispute a charge of [MONEY] at ElectroHub Online",
         {"disputes", "acct-dispute-electrohub"},
         True,
     ),
@@ -158,7 +158,7 @@ REFERENCE_IDS = {
         1012,
         102,
     ],
-    "I want to dispute a charge of [MONEY] at QuickPay ElectroHub": [
+    "I want to dispute a charge of [MONEY] at ElectroHub Online": [
         101,
         1045,
         2215,
@@ -171,12 +171,10 @@ REFERENCE_IDS = {
         2769,
         1033,
         2012,
-        4248,
-        4502,
-        2100,
         16175,
         6979,
         2497,
+        3784,
         102,
     ],
     "He installed AnyDesk; it's still connected!! Café naïve 3,000 USDC": [
@@ -294,7 +292,7 @@ def test_retrieval_quality(index):
 
 @needs_model
 def test_account_docs_locked_unless_verified(index):
-    q = "I want to dispute a charge of [MONEY] at QuickPay ElectroHub"
+    q = "I want to dispute a charge of [MONEY] at ElectroHub Online"
     locked = index.search(q, k=3)
     acct = [h for h in locked if h["scope"] == "account"]
     assert acct and all(h["locked"] and h["snippet"] == "" for h in acct)
