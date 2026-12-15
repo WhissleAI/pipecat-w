@@ -460,3 +460,23 @@ def test_the_note_never_carries_a_merchant_or_a_value():
     note = bank.llm_note()
     assert "Lost or stolen card" in note
     assert not any(v in note for v in ("ElectroHub", "Netflix", "Maria", "Locked"))
+
+
+@pytest.mark.parametrize("amount", ["I paid forty four twelve for dinner.", "We spent forty four twelve on gas last night."])
+def test_an_amount_after_a_spending_word_is_not_the_card(amount):
+    bank, _, _, _ = _call(["My name is Maria Lopez.", amount])
+    assert _states(bank)["card_last4"] == "pending" and bank.verify.level == "partial"
+
+
+@pytest.mark.parametrize("second", ["The phone on my account is four one five, five five five, oh one four two.",
+                                    "Nineteen sixty one, March fourteenth.", "1961, March 14."])  # fmt: skip
+def test_second_factor_wordings(second):
+    bank, _, _, _ = _call(["My name is Maria Lopez.", second])
+    assert bank.verify.level == "verified"
+
+
+def test_is_my_name_identifies_but_is_my_mother_does_not():
+    card = "My card ends in four four one two."
+    assert _call(["Maria Lopez is my name.", card])[0].verify.level == "verified"
+    assert _call(["Maria Lopez is my mother's name.", card])[0].verify.level != "verified"
+    assert _call(["Maria Lopez is my mother.", card])[0].verify.level != "verified"

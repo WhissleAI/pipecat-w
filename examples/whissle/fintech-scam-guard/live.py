@@ -163,6 +163,9 @@ class AgentWords(FrameProcessor):
         text, self._spoken = " ".join(self._spoken), []
         if self._arc:
             await self._arc.add_context(text, speaker="agent")
+        bank = getattr(self._agent, "bank_session", None)
+        if bank:  # "the last four of your card?" tells the linker what the next digits are
+            bank.on_agent(text)
         # action integrity: a claimed action must have its tool call behind it
         fix = await self._agent.check_reply(text) if self._agent else None
         if fix and self._correct:

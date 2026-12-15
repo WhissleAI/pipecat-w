@@ -386,6 +386,12 @@ def _date_at(toks: list[str], k: int, century: int) -> tuple[int, int, tuple] | 
         if toks[i] == "in" and (early := _year_at(toks, i, century)) and early[1] <= k:
             if all(t in ("on", "the", "and") for t in toks[early[1] : k]):
                 return i, end, (early[0], month, day[0])
+    # "nineteen sixty one, March the fourteenth": a full year right before the month
+    for i in range(max(0, k - 4), k):
+        if toks[i] == "nineteen" or re.fullmatch(r"(?:19|20)\d\d", toks[i]):
+            early = _year_at(toks, i, century)
+            if early and early[1] == k and early[0] // 100 in (19, 20):
+                return i, end, (early[0], month, day[0])
     return k, end, (None, month, day[0])
 
 
@@ -1314,8 +1320,10 @@ class _TurnLinker:
         if not digits or topic == "dob":
             return None, None
         if len(digits) in (10, 11):
-            if near in ("other", "account", "card"):
-                return None, None
+            a, _ = self.turn.sentence(lo)
+            said_phone = any(_TOPIC.get(w) == "phone" for w in self.turn.norm[max(a, lo - 12) : lo])
+            if near in ("other", "card") or (near == "account" and not said_phone):
+                return None, None  # "the phone on the account is ..." is still a phone
             return _resolve_digits("phone", text, profile), "phone"
         if 12 <= len(digits) <= 19:
             return (None if near == "other" else _resolve_digits("card", text, profile)), None
@@ -1355,6 +1363,8 @@ class _TurnLinker:
         ):
             if near is None or not (_TAIL_WORDS | {"number"}) & set(t.norm[max(a, lo - 5) : lo]):
                 return None  # "a charge for forty four twelve"
+        if near is None and before in _MONEY_WORDS:
+            return None  # "I spent forty four twelve"
         if near is None and self.topic in ("phone", "other", "code"):
             return None
         year = toks[0] in ("nineteen", "twenty") or (len(toks) == 1 and toks[0][:2] in ("19", "20"))
@@ -1574,6 +1584,8 @@ class _TurnLinker:
                     return None  # "she said my name is ...", "pretend I'm ..."
                 return how
         after = t.norm[hi] if hi < len(t) else ""
+        if list(t.norm[hi : hi + 3]) == ["is", "my", "name"] and set(before) <= _LEAD:
+            return "explicit"  # "Maria Lopez is my name", not "... is my mother"
         inside = t.norm[hi - 1]
         if (after in _SAID_AS_SELF and not t.stops(hi - 1) or inside in _SAID_AS_SELF) and set(
             before

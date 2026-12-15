@@ -39,6 +39,8 @@ link_span(span: dict, original: str | None, profile: dict, speaker: str | None) 
 #         | mismatch (claims a profile field but the value differs) | unknown (not on file) | info
 # display: what the LOCAL page shows, e.g. "Maria Lopez · account holder", "Jake Lopez · payee (brother)",
 #          "Visa ••4412 · on file", "$42.00". May contain originals: page only, never the LLM.
+# claim:  "self" (the speaker gave it as their own) | "mention" (someone else's, or just said); only
+#         "self" links verify. New contact details are status "info"; a bare "Visa" is card/known.
 # field:  the profile field matched, e.g. "customer.name", "cards[0].last4", "payees[p1]"
 llm_outcome(link) -> str | None   # masked, value-free phrase for the LLM, e.g. "card digits match the card on file"
 ```

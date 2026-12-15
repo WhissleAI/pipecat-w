@@ -175,6 +175,8 @@ class Recorder(FrameProcessor):
                 self.replies.append(self.reply.strip())
                 if self.arc:
                     await self.arc.add_context(self.reply.strip(), speaker="agent")
+                if self.agent and getattr(self.agent, "bank_session", None):
+                    self.agent.bank_session.on_agent(self.reply.strip())  # as on a live call
                 fix = await self.agent.check_reply(self.reply) if self.agent else None
                 if fix and self.worker:
                     self.ended = False

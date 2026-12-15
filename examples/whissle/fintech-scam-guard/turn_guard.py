@@ -143,6 +143,8 @@ class TurnGuard(FrameProcessor):
             self._allowed = decision["allowed"]
             tools = [t for t in agent.tools() if t.name in self._allowed]
             await self.push_frame(LLMSetToolsFrame(tools=tools))
+        if self._bank:  # names Arc left unmasked are masked here, before anything reaches the model
+            frame.text = self._bank.scrub(frame.text)
         if decision["guidance"]:
             frame.text = f"(Guard: {decision['guidance']}) {frame.text}"
         if self._bank:
