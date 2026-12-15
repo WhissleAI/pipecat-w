@@ -1,0 +1,153 @@
+"""Identity verification: the checklist a bank agent runs before account work.
+
+Required: the customer's full name plus one second factor (date of birth, the card's
+last 4 digits, or the phone on file), as ``profile["verification"]`` says.
+
+Rules (CONTRACT.md "Only the customer's own speech verifies"):
+
+* Only links from speaker ``"user"`` (the customer: Talk's caller to Ava, Watch's
+  Maria) move factors. Links from ``"caller"`` (on Watch, the other party) are
+  recorded in ``said_by_caller`` and never verify anyone: a scammer who recites
+  Maria's name and card digits proves only that he has them. Speaker ``None`` is
+  ignored.
+* An alias ("Maria") does not satisfy the name factor; the full name does.
+* Two mismatches (any factors) fail verification for the session; ``failed`` is final.
+* Repeats of the same observation (same factor, position and result, e.g. an interim
+  then a final update of one phrase) count once.
+
+Evidence strings are value-free (they come from ``linker.llm_outcome``), so a snapshot
+can go to the LLM.
+"""
+
+from __future__ import annotations
+
+from .linker import Link, llm_outcome
+
+FACTOR_LABELS = {
+    "name": "Full name",
+    "dob": "Date of birth",
+    "card_last4": "Card last 4 digits",
+    "phone": "Phone on file",
+}
+MAX_MISMATCHES = 2
+
+
+def factor_of(link: Link) -> str | None:
+    """Which checklist factor a link speaks to, if any (only definite matches/mismatches)."""
+    if link["status"] not in ("verified", "mismatch"):
+        return None
+    kind, field = link["kind"], link.get("field") or ""
+    if kind == "person" and field == "customer.name":
+        return "name"
+    if kind == "date" and field == "customer.dob":
+        return "dob"
+    if kind == "card" and field.startswith("cards["):
+        return "card_last4"
+    if kind == "phone" and field == "customer.phone":
+        return "phone"
+    return None
+
+
+class Verification:
+    def __init__(self, profile: dict):
+        self._profile = profile
+        rules = profile.get("verification", {})
+        self._second = tuple(rules.get("second_factor_any", ("dob", "card_last4", "phone")))
+        self._factors = {
+            fid: {
+                "id": fid,
+                "label": FACTOR_LABELS[fid],
+                "state": "pending",
+                "at": None,
+                "evidence": None,
+            }
+            for fid in ("name", *self._second)
+        }
+        self._mismatches = 0
+        self._failed = False
+        self._seen: set[tuple] = set()
+        self._said_by_caller: list[dict] = []
+
+    # -- state -------------------------------------------------------------
+
+    @property
+    def level(self) -> str:
+        if self._failed:
+            return "failed"
+        matched = {fid for fid, f in self._factors.items() if f["state"] == "matched"}
+        if "name" in matched and matched & set(self._second):
+            return "verified"
+        return "partial" if matched else "none"
+
+    @property
+    def factors(self) -> list[dict]:
+        return [dict(f) for f in self._factors.values()]
+
+    def allows(self, scope: str) -> bool:
+        if scope == "general":
+            return True
+        if scope == "account":
+            return self.level == "verified"
+        return False
+
+    def snapshot(self) -> dict:
+        """The ``verify`` message body."""
+        return {
+            "level": self.level,
+            "factors": self.factors,
+            "unlocks": ["account"] if self.allows("account") else [],
+            "said_by_caller": [dict(e) for e in self._said_by_caller],
+            "mismatches": self._mismatches,
+        }
+
+    # -- input -------------------------------------------------------------
+
+    def observe(self, link: Link | None, speaker: str | None, at: float) -> list[dict]:
+        """Feed one Link; returns the events that changed (empty if nothing did)."""
+        if not link:
+            return []
+        if speaker == "caller":
+            return self._note_caller(link, at)
+        if speaker != "user":
+            return []
+        fid = factor_of(link)
+        if fid is None or fid not in self._factors or self._failed:
+            return []
+        state = "matched" if link["status"] == "verified" else "mismatch"
+        key = (fid, link["start"], link["end"], state)
+        if key in self._seen:
+            return []
+        self._seen.add(key)
+
+        before = self.level
+        factor = self._factors[fid]
+        changed = factor["state"] != state
+        factor.update(state=state, at=at, evidence=llm_outcome(link, self._profile))
+        if state == "mismatch":
+            self._mismatches += 1
+            changed = True  # every mismatch is news: it brings failure closer
+            if self._mismatches >= MAX_MISMATCHES:
+                self._failed = True
+        events = [{"type": "factor", **factor}] if changed else []
+        if self.level != before:
+            events.append({"type": "level", "from": before, "to": self.level, "at": at})
+        return events
+
+    def _note_caller(self, link: Link, at: float) -> list[dict]:
+        # Only details that touch the profile are worth flagging ("caller knows the card").
+        if link["status"] not in ("verified", "known", "mismatch"):
+            return []
+        entry = {
+            "kind": link["kind"],
+            "status": link["status"],
+            "field": link.get("field"),
+            "at": at,
+            "evidence": llm_outcome(link, self._profile),
+        }
+        if any(
+            e["field"] == entry["field"] and e["status"] == entry["status"]
+            for e in self._said_by_caller
+        ):
+            return []
+        self._said_by_caller.append(entry)
+        return [{"type": "said_by_caller", **entry}]
