@@ -140,7 +140,7 @@ def topic_table():
     misses = []
     for tc in ARC["talk_calls"]:
         outs = run_call(tc)
-        for out, lab, t in zip(outs, CALLS[tc["id"]]["turns"], tc["turns"]):
+        for out, lab, t in zip(outs, [t for t in CALLS[tc["id"]]["turns"] if t["flow"] != "identity"], tc["turns"]):
             ok = out["topic"] == FLOW_TOPIC[lab["flow"]]
             per_flow[lab["flow"]][0] += ok
             per_flow[lab["flow"]][1] += 1
