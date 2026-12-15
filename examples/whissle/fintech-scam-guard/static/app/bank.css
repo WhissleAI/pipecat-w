@@ -175,3 +175,6 @@
   .bk-badge,.bk-new,.bk-doc{animation:none}
   .bk-meter i,.bk-row,.bk-level,.bk-tip{transition:none}
 }
+
+/* a mask shown as the value on file (agent view): outlined, so it still reads as protected */
+.m.bk-resolved{background:rgba(127,217,194,.12);color:var(--act,#7FD9C2);box-shadow:inset 0 0 0 1px rgba(127,217,194,.45);font-size:inherit;letter-spacing:0}

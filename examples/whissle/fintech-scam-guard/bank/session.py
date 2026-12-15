@@ -114,7 +114,7 @@ def page_profile(profile: dict) -> dict:
         "accounts": [{k: a.get(k) for k in ("label", "type", "currency", "balance", "last4")}
                      for a in profile.get("accounts", [])],
         "cards": [{k: k_.get(k) for k in ("brand", "kind", "last4", "status")} for k_ in profile.get("cards", [])],
-        "payees": [{k: p.get(k) for k in ("label", "name", "relation")} for p in profile.get("payees", [])],
+        "payees": [{k: p.get(k) for k in ("id", "label", "name", "relation")} for p in profile.get("payees", [])],
         "recent": profile.get("transactions", [])[:3],
     }
 

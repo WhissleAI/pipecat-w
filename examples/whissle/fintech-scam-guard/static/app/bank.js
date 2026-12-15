@@ -151,6 +151,39 @@ function shortLabel(l) {
   return tail || (l.status === "verified" ? "matches" : "on file");
 }
 
+// Agent view: the bank already has this value on file (or heard the name), so its own
+// screen shows it in place of the mask. Codes are never shown. Cloud view keeps masks.
+const SHOWN = new Set(["person", "payee", "merchant", "card", "phone", "email", "address", "date"]);
+function resolvedValue(l) {
+  if (!SHOWN.has(l.kind)) return null;
+  if (!(["verified", "known"].includes(l.status) || (l.kind === "person" && l.status === "unknown"))) return null;
+  const v = String(l.display || "").split(" · ")[0].trim();
+  return v && !v.includes("[") ? v : null;
+}
+function showMask(tok) {
+  if (tok.dataset.mask === undefined) return;
+  tok.textContent = tok.dataset.mask; delete tok.dataset.mask;
+  tok.classList.remove(`${NS}-resolved`); tok.removeAttribute("title");
+}
+function resolveTokens(root, toks, link) {
+  const masked = toks.filter(t => (t.dataset.mask ?? t.textContent).trim().startsWith("["));
+  const value = root.dataset.view === "cloud" || toks.length !== masked.length ? null : resolvedValue(link);
+  masked.forEach((t, i) => {
+    const mask = t.dataset.mask ?? t.textContent;
+    if (!value || i) { showMask(t); return; }  // one value per phrase
+    const text = value + (mask.match(/\]([^\w\s]*)\s*$/)?.[1] || "");
+    if (t.dataset.mask === undefined) t.dataset.mask = mask;
+    if (t.textContent !== text) t.textContent = text;
+    t.classList.add(`${NS}-resolved`); t.title = `The cloud sees ${mask.trim()}`;
+  });
+}
+
+/** "agent": values on file shown in place; "cloud": exactly the masks the language model gets. */
+export function setTranscriptView(root, view) {
+  if (!root) return;
+  root.dataset.view = view; apply(root, stateFor(root));
+}
+
 function linkKey(l) { return `${l.speaker ?? "_"}:${l.start}-${l.end}`; }
 
 function stateFor(root) {
@@ -213,7 +246,7 @@ function apply(root, st) {
         if (!best || (RANK[l.status] || 0) > (RANK[best.status] || 0)) best = l;
       }
       const cls = [...tok.classList].filter(c => c.startsWith(`${NS}-`));
-      if (!best) { if (cls.length) { tok.classList.remove(...cls); delete tok.dataset.bk; } continue; }
+      if (!best) { showMask(tok); if (cls.length) { tok.classList.remove(...cls); delete tok.dataset.bk; } continue; }
       const k = linkKey(best);
       if (!byKey.has(k)) byKey.set(k, {link: best, toks: []});
       byKey.get(k).toks.push(tok);
@@ -231,6 +264,7 @@ function apply(root, st) {
         t.classList.toggle(`${NS}-last`, i === toks.length - 1);
         t.dataset.bk = k;
       });
+      resolveTokens(root, toks, link);
       const id = `${NS}-b${st.id}-${k.replace(/[^a-zA-Z0-9-]/g, "_")}`;
       keep.add(id);
       const last = toks[toks.length - 1];

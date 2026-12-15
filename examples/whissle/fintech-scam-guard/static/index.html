@@ -211,9 +211,9 @@ details summary::before{content:"▸ "} details[open] summary::before{content:"�
 </head>
 <body>
 <header>
-  <div class="brand">Harborview Bank<span>Agent console · Whissle Arc</span></div>
+  <div class="brand">Harborview Bank<span>Agent console · Whissle Arc · fictional bank, demo data</span></div>
   <div class="tabs"><button id="tabWatch" class="on">Watch a scam call</button><button id="tabTalk">Talk to Ava</button></div>
-  <div class="local"><i></i>Arc runs on this computer. Only masked words reach the cloud.</div>
+  <div class="local"><i></i>Arc masks personal details on this computer before the language model sees them. Speech-to-text runs in the cloud.</div>
 </header>
 
 <main id="main" class="watch">
@@ -222,8 +222,9 @@ details summary::before{content:"▸ "} details[open] summary::before{content:"�
   <section class="panel" data-view="watch">
     <div class="callbar" id="wBar" hidden>
       <div class="avatar">?</div>
-      <div class="who"><b id="wWho">+1 (415) 555-0142</b><small id="wSub">Says he’s from Maria’s bank</small></div>
+      <div class="who"><b id="wWho">+1 (628) 555-0177</b><small id="wSub">Says he’s from Maria’s bank</small></div>
       <div class="timer" id="wTimer">0:00</div>
+      <button class="ghost viewBtn" aria-pressed="false" title="Show exactly what the language model would get" style="padding:6px 14px;font-size:13px">Cloud view</button>
       <button class="ghost" id="againBtn" style="padding:6px 14px;font-size:13px">↺ Play again</button>
       <button class="ghost" id="noCall2Btn" style="padding:6px 14px;font-size:13px">No call</button>
     </div>
@@ -250,6 +251,7 @@ details summary::before{content:"▸ "} details[open] summary::before{content:"�
         <div class="who"><b>Ava · Harborview voice agent</b><small id="tStatus">Connecting…</small></div>
         <div class="level"><i id="tLevel"></i></div>
         <div class="timer" id="tTimer">0:00</div>
+        <button class="ghost viewBtn" aria-pressed="false" title="Show exactly what the language model would get" style="padding:6px 14px;font-size:13px">Cloud view</button>
         <button class="danger" id="hangBtn">Hang up</button>
       </div>
       <div class="warn" id="tWarn2" hidden></div>
@@ -377,17 +379,12 @@ let B = null, panels = {}, lastProfile = null;
 const bankReady = import("/static/app/bank.js").then(mod => {
   B = mod; panels = mod.mountBankPanels(document.createElement("div"));
   $("rail").append(panels.profile, panels.verify); $("tray").append(panels.assist, panels.knowledge);
-  let cached = null;
-  try { cached = JSON.parse(localStorage.getItem("bkProfile")); } catch (e) {}
-  // before the first call: the last profile the server sent, else the one in the panels' fixture
-  if (cached) paintProfile(cached);
-  else fetch("/static/app/fixture.json").then(r => r.json()).then(fx => {
-    const p = fx.events.find(e => e.msg.type === "profile"); if (p && !lastProfile) paintProfile(p.msg); }).catch(() => {});
+  fetch("/profile").then(r => r.json()).then(p => { if (!lastProfile) paintProfile(p); }).catch(() => {});
   resetBank();
 });
 function paintProfile(m) { lastProfile = m; B.renderProfile(panels.profile, m); paintAccount(); }
 function onBank(m) {
-  if (m.type === "profile") { try { localStorage.setItem("bkProfile", JSON.stringify(m)); } catch (e) {} paintProfile(m); return; }
+  if (m.type === "profile") { paintProfile(m); return; }
   B.applyBankMessage(m, {panels, transcript: view === "watch" ? $("wText") : $("tText")});
   if (m.type === "entities") revealLinked();
 }
@@ -734,6 +731,12 @@ function bindStart() {
   if (TL && !TL.asr_available) $("asrWrap").hidden = true;
 }
 $("againBtn").onclick = playCall;
+// agent view: names on file shown in the transcript; cloud view: the masks the language model gets
+document.querySelectorAll(".viewBtn").forEach(b => b.onclick = () => {
+  const cloud = b.getAttribute("aria-pressed") !== "true";
+  document.querySelectorAll(".viewBtn").forEach(x => { x.setAttribute("aria-pressed", cloud); x.textContent = cloud ? "Agent view" : "Cloud view"; });
+  for (const id of ["wText", "tText"]) B?.setTranscriptView($(id), cloud ? "cloud" : "agent");
+});
 $("noCall2Btn").onclick = () => noCall();
 async function noCall() {
   const gen = ++watchGen;
@@ -754,7 +757,7 @@ function startWatch(call = true) {
   cancelAnimationFrame(rafId); $("audio").pause(); stopPlayback(); closeSheets(); resetArc(); firedUi.clear(); openEl = null;
   $("wText").innerHTML = ""; $("wBar").hidden = false; $("bal").innerHTML = "40,250.00 <small>USDC</small>"; $("addr").textContent = ""; $("amt").textContent = ""; $("pasted").classList.remove("on");
   $("guardian").classList.remove("on", "talking"); $("guardianText").textContent = "";
-  $("wWho").textContent = "+1 (415) 555-0142"; $("wSub").textContent = "Says he’s from Maria’s bank"; $("wTimer").textContent = "0:00";
+  $("wWho").textContent = "+1 (628) 555-0177"; $("wSub").textContent = "Says he’s from Maria’s bank"; $("wTimer").textContent = "0:00";
   $("onCall").classList.toggle("on", call);
 }
 function tick() {
@@ -818,7 +821,7 @@ function renderCards() {
   $("cards").innerHTML = free + CALLS.map((c, i) => `<button class="card" data-i="${i}"><span class="tag ${c.kind}">${c.kind === "scam" ? "Scam" : "Everyday"}</span>` +
     `<b>${esc(c.title)}</b><span>${c.lines.length} lines · ${esc(c.watch)}</span></button>`).join("");
   $("cards").querySelectorAll(".card").forEach(b => { b.disabled = !liveOk; b.onclick = () => startLive(+b.dataset.i); });
-  $("tWarn").hidden = liveOk || !sid; $("tWarn").textContent = "Live calls need SPEECHMATICS_API_KEY and DASHSCOPE_API_KEY on the server.";
+  $("tWarn").hidden = liveOk || !sid; $("tWarn").textContent = "Live calls need the speech and language-model keys on the server. See the README.";
 }
 function renderLine() {
   $("tLine").hidden = !script; if (!script) return;

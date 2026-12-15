@@ -37,7 +37,7 @@ from pathlib import Path
 
 import uvicorn
 from bank.linker import load_profile
-from bank.session import BankSession, known_pii
+from bank.session import BankSession, known_pii, page_profile
 from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
@@ -361,6 +361,11 @@ def build_app(args) -> FastAPI:
         data = json.loads((HERE / "calls.json").read_text())
         return {"calls": [{"id": c["id"], "title": c["title"], "kind": c["kind"], "watch": c.get("watch", ""),
                            "lines": [t["say"] for t in c["turns"]]} for c in data["calls"]]}
+
+    @app.get("/profile")
+    async def profile():
+        """The customer on file, for the agent's screen before a call starts (local page only)."""
+        return page_profile(load_profile())
 
     @app.get("/timeline")
     async def timeline():
