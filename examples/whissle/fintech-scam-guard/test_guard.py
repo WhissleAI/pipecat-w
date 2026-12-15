@@ -133,3 +133,23 @@ def test_a_segment_across_a_change_of_speaker_is_split_at_the_sentence_break():
     assert first.transcript == "it." and second.transcript.startswith("Wait")
     assert first.end_time == second.start_time and 44.6 < first.end_time < 45.45
     assert _split_at_turn(Seg("Please do it right now before they drain it.", 41.0, 44.9), lines) is None
+
+
+def _raise(gate, cue):
+    tag, _thr, hold = CALL_CUES[cue]
+    for _ in range(hold):
+        gate.read([{"tag": tag, "p": 0.99}], "user")
+
+
+def test_an_identity_answer_takes_back_only_its_own_signs():
+    gate = SendGate(other_party=None)
+    gate.call_active = True
+    _raise(gate, "urgency")
+    gate.close_sentence()
+    _raise(gate, "impersonation")
+    _raise(gate, "scam_pattern")
+    gate.close_sentence(disregard=True)
+    assert [c["cue"] for c in gate.cues()] == ["urgency"]
+    _raise(gate, "impersonation")  # the next sentence counts as before
+    gate.close_sentence()
+    assert {c["cue"] for c in gate.cues()} == {"urgency", "impersonation"}

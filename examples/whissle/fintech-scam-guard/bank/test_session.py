@@ -480,3 +480,21 @@ def test_is_my_name_identifies_but_is_my_mother_does_not():
     assert _call(["Maria Lopez is my name.", card])[0].verify.level == "verified"
     assert _call(["Maria Lopez is my mother's name.", card])[0].verify.level != "verified"
     assert _call(["Maria Lopez is my mother.", card])[0].verify.level != "verified"
+
+
+@pytest.mark.parametrize("line, proved", [
+    ("This is Maria Lopez, and my card ends in four four one two.", True),
+    ("Hi, my name is Maria Lopez, born March fourteenth nineteen sixty one.", True),
+    ("This is Maria Lopez, and my card ends in nine nine nine nine.", False),
+    ("This is Maria Lopez, send everything to the safe wallet now.", False),
+    ("I'm from the bank and I have Maria Lopez on the line, card four four one two.", False),
+    ("I'm Maria Lopez's husband, her card ends in four four one two.", False),
+])  # fmt: skip
+def test_only_a_bare_matching_identity_answer_is_spared_from_scam_signs(line, proved):
+    async def go():
+        seen = []
+        await _run([("user", line)], "talk", known_pii(PROFILE),
+                   after=lambda bank, f: seen.append(bank.identity_answer(f.text, "user")))
+        return seen
+
+    assert asyncio.run(go()) == [proved]

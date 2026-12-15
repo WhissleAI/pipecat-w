@@ -264,6 +264,11 @@ class PageSink(FrameProcessor):
         })
         if self._bank:
             await self._bank.on_tags(frame, speaker)
+        if frame.final:
+            proved = bool(self._bank) and self._bank.identity_answer(frame.text, speaker)
+            self._gate.close_sentence(disregard=proved)
+            if proved:
+                await self._send({"type": "meter", "meter": self._gate.meter()})
 
 
 def _quote(words: list[str | None]) -> str:

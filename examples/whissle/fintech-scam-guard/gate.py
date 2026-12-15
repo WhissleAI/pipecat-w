@@ -14,7 +14,7 @@ not learned.
 """
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 #: cue -> (Arc Tagger safety tag, threshold, word updates in a row at/above it to fire)
 CALL_CUES: dict[str, tuple[str, float, int]] = {
@@ -57,8 +57,10 @@ class SendGate:
     cues_state: dict[str, Cue] = field(default_factory=lambda: {c: Cue() for c in CALL_CUES})
     pasted_at: float | None = None
     words_read: int = 0
+    _before: dict[str, Cue] | None = None  # the cues as they stood when the last sentence closed
 
     def reset(self):
+        self._before = None
         self.call_active = False
         self.cues_state = {c: Cue() for c in CALL_CUES}
         self.pasted_at = None
@@ -92,6 +94,15 @@ class SendGate:
         for st in self.cues_state.values():
             st.now = 0.0
             st.run = 0
+
+    def close_sentence(self, disregard: bool = False):
+        """A sentence ended. ``disregard``: it was the customer proving who they are, with
+        details that match the file. "This is ..., my card ends in ..." sounds like a caller
+        posing as the bank, so what that one sentence raised is taken back. Earlier signs stay."""
+        if disregard:
+            before = self._before or {c: Cue() for c in CALL_CUES}
+            self.cues_state = {c: replace(st) for c, st in before.items()}
+        self._before = {c: replace(st) for c, st in self.cues_state.items()}
 
     def screen_event(self, event: str):
         if event == "paste_address" and self.call_active:

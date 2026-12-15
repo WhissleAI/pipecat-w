@@ -57,6 +57,15 @@ def _spoken(digits: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+#: The words around an identity answer. Anything else in the sentence, and it is read for scam signs.
+_IDENTITY_TALK = set(
+    "hi hello hey yes yeah yep sure ok okay so well um uh and it it's its that's this is i'm i am my me mine "
+    "name name's here speaking calling the a on of in with was were born birthday birth date card card's "
+    "debit credit visa number number's phone cell mobile account file ends ending end last four digits digit are "
+    "good morning afternoon evening ava sorry thanks thank you full first surname".split()
+)
+
+
 def known_pii(profile: dict) -> dict[str, list[str]]:
     """Every value on file, in the forms people say it, for Arc's ``known_pii``: these are
     masked wherever they appear, whether or not the model spots them."""
@@ -184,6 +193,14 @@ class BankSession:
     async def start(self):
         await self.send(page_profile(self.profile))
         await self.send({"type": "verify", **self.verify.snapshot()})
+
+    def identity_answer(self, text: str, speaker: str | None) -> bool:
+        """Was the sentence just read only the customer's own details, matching the file (Talk)?"""
+        own = [lk for lk in self._turn_links if lk.get("claim") == "self" and lk["status"] == "verified"]
+        if self.screen != "talk" or speaker != "user" or not own or len(own) != len(self._turn_links):
+            return False
+        rest = [w for w in re.findall(r"[a-z']+", re.sub(r"\[[A-Z_0-9]+\]", " ", text or "").lower())]
+        return all(w in _IDENTITY_TALK for w in rest)
 
     def on_guard(self, msg: dict):
         """The guard graph's route (Talk), for live assist."""
