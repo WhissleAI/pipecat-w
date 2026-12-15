@@ -494,6 +494,8 @@ MEANING_WEIGHT = 2.5
 #: With a model, a call that has no topic yet takes the likeliest one from this score up: the model
 #: weighs "other" too, so half sure is still informative. Leaving a topic still needs TOPIC_MIN.
 MEANING_MIN = 1.1
+#: Up to this many words, a turn with a card, phone or birth date in it is an identity answer.
+IDENTITY_MAX_WORDS = 16
 #: crisis is decided on its own, low: missing one costs more than offering a person too often
 #: When the words point nowhere else, CRISIS_NEAR_P is enough if it beats every topic but "other",
 #: and CRISIS_TOP_P if it beats that too.
@@ -712,9 +714,19 @@ class LiveAssist:
         top_i = read["intent"][0] if read["intent"] else None
         arc = f"Arc: {_short(top_i['tag'])} {top_i['p']:.2f}" if top_i else "Arc: no intent"
         self.scam_words = False
-        meaning = self._meaning(text)
-        crisis_p = meaning.get("crisis", 0.0)
         scores, why = self._scores(text, read, links)
+        # A card, phone or birth date given as an identity answer is about who they are. Its
+        # meaning says nothing about the topic; words and Arc's own signals still count.
+        identity_answer = (
+            max(scores.values(), default=0.0) < TOPIC_MIN
+            and len(text.split()) <= IDENTITY_MAX_WORDS
+            and any(
+                lk["kind"] in ("card", "phone", "account") or lk.get("field") == "customer.dob"
+                for lk in links
+            )
+        )
+        meaning = {} if identity_answer else self._meaning(text)
+        crisis_p = meaning.get("crisis", 0.0)
 
         # a person in crisis is never outscored
         if (

@@ -306,3 +306,22 @@ def test_it_adds_a_few_milliseconds_at_most(index):
         both.observe({"text": x}, "user")
         extra.append((time.perf_counter() - t1 - (t1 - t0)) * 1000)
     assert statistics.median(extra) < 3.0, statistics.median(extra)
+
+
+def test_an_identity_detail_is_not_a_topic_but_crisis_words_still_are():
+    """Meaning is ignored for a bare card, phone or birth date; the caller's words are not."""
+
+    class Always:  # a topic model that is sure of the wrong answer
+        def scores(self, text):
+            return {"crisis": 0.9, "lost_card": 0.9, "other": 0.0}
+
+    def topic(text, **link):
+        a = LiveAssist(PROFILE)
+        a._meaning = Always().scores
+        lk = {"start": 0, "end": 1, "status": "mismatch", "display": "", "masked": "", **link}
+        read = {"text": text, "words": text.split(), "utterances": []}
+        return a.observe(read, "user", [lk], verify(), None, [])["topic"]
+
+    assert topic("The card says [CARD_1].", kind="card", field="cards[K-1]") == "other"
+    assert topic("I was born [DOB_1].", kind="date", field="customer.dob") == "other"
+    assert topic("It's [CARD_1]. I want to kill myself.", kind="card", field="cards[K-1]") == "crisis"
