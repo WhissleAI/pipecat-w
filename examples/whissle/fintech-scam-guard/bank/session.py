@@ -128,7 +128,7 @@ class BankSession:
         self.profile = profile or load_profile()
         self.vault = vault
         self.verify = Verification(self.profile)
-        self.assist = LiveAssist(self.profile, screen=screen)
+        self.assist = LiveAssist(self.profile, screen=screen, topics=doc_index())
         self.route: str | None = None
         self.links: list[dict] = []  # every link this call, newest last
         self.last_assist: dict | None = None
