@@ -8,6 +8,7 @@ LLM goes through ``llm_note()``, which is value-free.
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -15,12 +16,17 @@ from pathlib import Path
 from loguru import logger
 
 from .assist import LiveAssist
-from .linker import link_update, llm_outcome, load_profile
+from .linker import _KIN, CallContext, link_update, llm_outcome, load_profile
 from .verify import Verification
 
 HERE = Path(__file__).parent
 LINK_FAMILIES = {"entity", "number", "pii"}
 MIN_QUERY_WORDS = 4  # shorter sentences ("Okay.", "Yes, please.") don't search
+
+NAME_SPANS = {"entity.mention.person", "safety.pii.private_name"}
+NOT_NAMES = {"ava", "i", "my", "copy"}  # Ava is the assistant; the rest are Arc's misreadings
+#: Words of merchant names that mean nothing on their own in a help title.
+PLAIN_WORDS = {"online", "rent", "to", "landlord", "payroll", "corp", "coffee", "blue", "bottle", "the", "and", "of"}
 
 Send = Callable[[dict], Awaitable[None]]
 
@@ -71,7 +77,11 @@ def known_pii(profile: dict) -> dict[str, list[str]]:
     year_words = f"nineteen {_say_pair(y[2:])}" if y.startswith("19") else y
     dob = [c["dob"], f"{int(m)}/{day}/{y}", f"{m}/{d}/{y}", f"{month} {day} {y}", f"{month} {day_word} {year_words}",
            f"{day_word} of {month} {year_words}", f"{day_word} of {month} in {year_words}",
-           f"{month} {day_word} {_say_pair(y[2:])}"]
+           f"{month} {day_word} {_say_pair(y[2:])}", f"{month} {day} {y[2:]}", f"{int(m)}/{day}/{y[2:]}",
+           f"{month} {day}th {y}", f"{day_word} of {month} {_say_pair(y[2:])}", f"{day_word} of {month} in {_say_pair(y[2:])}"]
+    day_pair = _say_pair(f"{day:02d}") or _DIGIT_WORDS[str(day)][0]  # "three fourteen sixty one"
+    month_said = _TEENS.get(str(int(m))) or _DIGIT_WORDS[str(int(m))][0]
+    dob += [f"{month_said} {day_pair} {year_words}", f"{month_said} {day_pair} {_say_pair(y[2:])}"]
     street = c.get("address", "").split(",")[0]
     num, _, rest = street.partition(" ")
     address = [street] + ([f"{_say_pair(num)} {rest}"] if len(num) == 2 and _say_pair(num) else []) + [c.get("address", "")]
@@ -119,6 +129,37 @@ def page_profile(profile: dict) -> dict:
     }
 
 
+def _people(profile: dict) -> list[str]:
+    """Names of people on file, whole and by part, longest first."""
+    names = [profile["customer"]["name"], *profile["customer"].get("aliases", [])]
+    names += [p["name"] for p in profile.get("payees", []) if p.get("relation") != "landlord"]
+    parts = [w for n in names for w in n.split() if w.isalpha()]
+    return sorted({*names, *parts}, key=len, reverse=True)
+
+
+def _values(profile: dict) -> list[str]:
+    """What must not reach the LLM in a title or a suggestion, lower-cased."""
+    merchants = [t["merchant"].lower() for t in profile.get("transactions", [])]
+    words = {w for m in merchants for w in re.findall(r"\w+", m)} - PLAIN_WORDS
+    known = [v for forms in known_pii(profile).values() for v in forms]
+    return [v.lower() for v in {*merchants, *words, *known, *(p["name"] for p in profile.get("payees", []))}]
+
+
+_NAME_LEAD = re.compile(
+    rf"(?:\b(?:{'|'.join(sorted(_KIN))})|\bname(?:'s| is)|\bnamed|\b(?:mr|mrs|ms|dr)\.?)$"
+)
+
+
+def _name_pattern(name: str, flags: int = 0) -> re.Pattern:
+    gap = r"[\s,]+"
+    return re.compile(rf"(?<!\w){gap.join(re.escape(w) for w in name.split())}(?!\w)", flags)
+
+
+def _surname_like(word: str) -> bool:
+    w = word.strip(".,?!;:\"()")
+    return w[:1].isupper() and w[1:].islower() and w.lower() not in NOT_NAMES
+
+
 class BankSession:
     """Per call. ``screen`` is "watch" (Maria on a call with someone) or "talk" (customer ↔ Ava)."""
 
@@ -134,6 +175,11 @@ class BankSession:
         self.last_assist: dict | None = None
         self.last_hits: list[dict] = []
         self._level = self.verify.snapshot()["level"]
+        self._contexts: dict[str | None, CallContext] = {}  # per speaker, across turns
+        self._turn_links: list[dict] = []  # this turn's only, for the LLM note
+        self._names: list[str] = []  # this turn's readable person names, for scrub()
+        self._names_on_file = _people(self.profile)
+        self._values = _values(self.profile)
 
     async def start(self):
         await self.send(page_profile(self.profile))
@@ -143,20 +189,95 @@ class BankSession:
         """The guard graph's route (Talk), for live assist."""
         self.route = msg.get("route") or self.route
 
-    def _originals(self, spans: list[dict], tokens: list[dict]) -> list[str | None]:
-        """Each span's raw text: a masked span's value from the vault, by the numbered mask
-        token that covers it; an unmasked span is its own original."""
+    def on_agent(self, text: str):
+        """What Ava just said (Talk): the question the customer's next words answer."""
+        self._context("user").ask(text)
+
+    def _context(self, speaker: str | None) -> CallContext:
+        return self._contexts.setdefault(speaker, CallContext())
+
+    def _raw_words(self, tokens: list[dict]) -> list[str]:
+        """The sentence's original words, one per stream position. Masked words come from
+        the vault; "[?]" where it doesn't hold them."""
+        words: list[str] = []
+        for i, t in enumerate(tokens):
+            n = t["end"] - t["start"]
+            text = t.get("text") or ""
+            if t.get("action") != "mask":
+                words += [text] if n == 1 else (text.split() + ["[?]"] * n)[:n]
+                continue
+            value = (self.vault.get(text) if self.vault else None) or ""
+            parts = value.split()
+            if len(parts) > n and (i == 0 or i == len(tokens) - 1):
+                # the vault keeps the whole value; this sentence holds its end (or its start)
+                parts = parts[-n:] if i == 0 else parts[:n]
+            if len(parts) != n:
+                parts = ["[?]"] * n
+            tail = text[len(text.rstrip(".,?!;:")):]
+            words += [*parts[:-1], parts[-1] + tail]
+        return words
+
+    @staticmethod
+    def _originals(spans: list[dict], words: list[str], lo: int) -> list[str | None]:
+        """Each span's raw text, or None when any word of it is an unresolved mask."""
         out = []
         for s in spans:
-            text = s.get("text") or ""
-            if not text.startswith("["):
-                out.append(text)
-                continue
-            tok = next((t for t in tokens if t.get("action") == "mask"
-                        and t.get("start", -1) <= s["start"] < t.get("end", -1)), None)
-            value = self.vault.get(tok["text"]) if (self.vault and tok) else None
-            out.append(value)  # None: not kept (interim, or no vault) -> no link
+            part = words[max(s["start"] - lo, 0) : s["end"] - lo]
+            whole = len(part) == s["end"] - s["start"] and not any("[" in w for w in part)
+            out.append(" ".join(part) if whole else None)
         return out
+
+    def _note_names(self, spans: list[dict], tokens: list[dict], words: list[str], lo: int):
+        """Person names of this turn with words Arc left readable, for ``scrub``."""
+        masked = {k for t in tokens if t.get("action") == "mask" for k in range(t["start"], t["end"])}
+        self._names, found = [], []
+
+        def ends(k: int) -> bool:
+            return words[k].endswith((".", "?", "!"))
+
+        for s in spans:
+            if s.get("type") not in NAME_SPANS:
+                continue
+            a, b = s["start"] - lo, min(s["end"] - lo, len(words))
+            # Arc may stop at the first name: "Carlos | Rivera told me"
+            while b < len(words) and words[b - 1][-1:].isalpha() and _surname_like(words[b]):
+                b += 1
+            while a > 1 and _surname_like(words[a - 1]) and words[a - 1][-1:].isalpha() and not ends(a - 2):
+                a -= 1
+            found.append((a, b))
+        for k in range(1, len(words)):  # names Arc missed: "my friend Tom", "my name is Dana"
+            if _surname_like(words[k]) and _NAME_LEAD.search(" ".join(words[max(0, k - 4) : k]).lower()):
+                found.append((k, k + 1))
+        for a, b in found:
+            run: list[str] = []
+            for k in range(max(a, 0), b + 1):
+                if k < b and k + lo not in masked:
+                    run.append(re.sub(r"['\u2019]s$", "", words[k].strip(".,?!;:\"()")))
+                    continue
+                name = " ".join(w for w in run if w)
+                if name and name.lower() not in NOT_NAMES:
+                    self._names.append(name)
+                run = []
+
+    def scrub(self, text: str) -> str:
+        """LLM-bound text with the person names Arc found but left readable as ``[NAME]``:
+        this turn's, and any name on file. Masks are never touched, or undone."""
+        here = sorted(set(self._names), key=len, reverse=True)
+        patterns = [_name_pattern(n) for n in here]
+        patterns += [_name_pattern(n, re.IGNORECASE) for n in self._names_on_file]
+        out = []
+        for part in re.split(r"(\[[^\[\]]*\])", text):  # odd parts are masks
+            if not part.startswith("["):
+                for rx in patterns:
+                    part = "".join(p if p == "[NAME]" else rx.sub("[NAME]", p)
+                                   for p in re.split(r"(\[NAME\])", part))
+            out.append(part)
+        return "".join(out)
+
+    def _value_free(self, text: str) -> bool:
+        """No name, merchant, number or contact on file in ``text``."""
+        low = text.lower()
+        return not any(re.search(rf"(?<!\w){re.escape(v)}(?!\w)", low) for v in self._values)
 
     async def on_tags(self, frame, speaker: str | None):
         """One Arc update. Links and verification on final sentences; assist and retrieval
@@ -169,18 +290,26 @@ class BankSession:
         hi = tokens[-1]["end"] if tokens else 0
         spans = [s for s in upd.get("spans") or []
                  if s.get("family") in LINK_FAMILIES and lo <= s.get("start", -1) < max(hi, lo + 1)]
-        originals = self._originals(spans, tokens)
-        words = [t.get("text", "") for t in tokens]
+        words = self._raw_words(tokens)
+        originals = self._originals(spans, words, lo)
+        self._note_names(spans, tokens, words, lo)
+        self.last_hits = []
+        context = self._context(speaker)
         try:
-            links = link_update(spans, originals, self.profile, speaker, words=words)
+            links = link_update(spans, originals, self.profile, speaker, words=words, offset=lo, context=context)
         except Exception as e:  # a bad span must not end the call
             logger.warning(f"linking failed: {e}")
             links = []
         now = time.time()
         changed = []
+        if speaker == "user" and context.retract:
+            changed += self.verify.retract(now)
+        for other in {"caller", "user"} - {speaker}:
+            self._context(other).ask(" ".join(words))
         for lk in links:
             changed += self.verify.observe(lk, speaker, now)
         self.links += links
+        self._turn_links = links
         if links:
             await self.send({"type": "entities", "speaker": speaker, "final": True, "items": links})
         snap = self.verify.snapshot()
@@ -214,14 +343,14 @@ class BankSession:
         parts = [{"none": "Identity: not verified yet.", "partial": "Identity: partly verified.",
                   "verified": "Identity: verified as the account holder (account details may be discussed).",
                   "failed": "Identity: verification failed; don't discuss the account."}[snap["level"]]]
-        for lk in self.links[-4:]:
-            o = llm_outcome(lk, self.profile)
-            if o:
-                parts.append(o[0].upper() + o[1:] + ".")
+        outcomes = dict.fromkeys(filter(None, (llm_outcome(lk, self.profile) for lk in self._turn_links)))
+        parts += [o[0].upper() + o[1:] + "." for o in outcomes]
         if self.last_assist and self.last_assist.get("suggestions"):
-            parts.append("Suggested next step: " + self.last_assist["suggestions"][0]["text_llm"])
+            step = self.last_assist["suggestions"][0]["text_llm"]
+            if self._value_free(step):
+                parts.append("Suggested next step: " + step)
         if self.last_hits:
-            open_hits = [h["title"] for h in self.last_hits if not h.get("locked")]
+            open_hits = [h["title"] for h in self.last_hits if not h.get("locked") and self._value_free(h["title"])]
             if open_hits:
                 parts.append("Relevant help articles: " + "; ".join(open_hits[:2]) + ".")
         return " ".join(parts)

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from bank.linker import (
+    CallContext,
     link_span,
     link_update,
     llm_outcome,
@@ -130,7 +131,8 @@ def test_unknown_charge_resolves_partial_merchant_name(arc, profile):
 def test_payee_by_first_name_and_by_relation(arc, profile):
     jake = links_of(extra(arc, "Can you send five hundred"), profile)
     assert [(lk["kind"], lk["status"], lk["display"]) for lk in jake] == [
-        ("payee", "known", "Jake Lopez · payee (brother)")
+        ("money", "info", "$500.00"),  # Arc has no money span here: read from the words
+        ("payee", "known", "Jake Lopez · payee (brother)"),
     ]  # "my brother" + "Jake?" name one payee: no duplicate link
 
     line = talk(arc, "pay_brother")["turns"][1]  # "send fifty dollars to my brother"
@@ -149,8 +151,10 @@ def test_maria_gonzalez_is_not_the_customer(arc, profile):
 
 
 def test_other_numbers(arc, profile):
-    new_phone = links_of(talk(arc, "new_phone")["turns"][1], profile)
-    assert [(lk["kind"], lk["status"]) for lk in new_phone] == [("phone", "mismatch")]
+    new_phone = links_of(talk(arc, "new_phone")["turns"][1], profile)  # "please update it"
+    assert [(lk["kind"], lk["status"], lk["field"]) for lk in new_phone] == [
+        ("phone", "info", None)
+    ]
 
     overshare = links_of(talk(arc, "overshare")["turns"][0], profile)
     assert [(lk["kind"], lk["status"]) for lk in overshare] == [
@@ -242,12 +246,10 @@ def test_scammer_reciting_marias_details_never_verifies(arc, profile):
     # Maria herself only said "Maria": an alias is not the name factor.
     assert all(f["state"] == "pending" for f in snap["factors"])
 
-    # The same caller lines, replayed as if Maria said them, would verify: speaker is what matters.
+    # Even spoken by Maria's side, "is this Maria Lopez?" and "your card ending in ..." claim nothing.
     v2 = Verification(profile)
-    for line in arc["watch_call"]:
-        if line["spk"] == "caller":
-            run(v2, [dict(line, spk="user")], profile)
-    assert {f["id"]: f["state"] for f in v2.factors}["card_last4"] == "matched"
+    run(v2, [dict(ln, spk="user") for ln in arc["watch_call"] if ln["spk"] == "caller"], profile)
+    assert v2.level == "none"
 
 
 def test_repeats_count_once_and_unknown_speaker_is_ignored(arc, profile):
@@ -344,3 +346,143 @@ def test_llm_outcome_is_value_free(arc, profile):
         for word in words:
             assert not re.search(rf"\b{re.escape(word)}\b", text, re.IGNORECASE), (word, text)
     assert any(texts)
+
+
+# -- values Arc missed or mistyped, read from the words ------------------------------
+
+
+def said(text, profile, *spans, topic=None):
+    """Links for a typed line; ``spans`` are (type, start, end) as Arc would give them."""
+    words = text.split()
+    arc_spans = [
+        {"type": t, "start": a, "end": b, "text": " ".join(words[a:b]), "score": 0.9}
+        for t, a, b in spans
+    ]
+    links = link_update(
+        arc_spans, None, profile, "user", words=words, context=CallContext(topic=topic)
+    )
+    return [(lk["kind"], lk["status"]) for lk in links], links
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "three fourteen sixty one",
+        "three fourteen nineteen sixty one",
+        "the fourteenth of March sixty one",
+        "the fourteenth of March in nineteen sixty one",
+        "born in nineteen sixty one, on March fourteenth",
+        "March 14th, 1961",
+        "3/14/61",
+        "3-14-1961",
+    ],
+)
+def test_birth_dates_as_people_say_them(text, profile):
+    assert parse_date(text) == (1961, 3, 14)
+    assert said(f"My birthday is {text}", profile)[0] == [("date", "verified")]
+
+
+def test_dates_are_not_codes_and_codes_are_not_dates(profile):
+    n = ("entity.number.id_pii", 0, 4)
+    assert said("three fourteen sixty one", profile, n)[0] == [("date", "verified")]
+    assert parse_date("March nineteen sixty one") is None  # a month and a year: no day
+    assert parse_date("eight two nine one seven four") is None
+    assert said("zero three one four six one", profile, topic="dob")[0] == [("date", "verified")]
+    assert said("My birthday is April second sixty one", profile)[0] == [("date", "mismatch")]
+
+
+def test_four_digits_are_a_card_only_in_card_talk(profile):
+    phone = ("safety.pii.phone_number", 4, 8)
+    wrong = "The card ends in one two three four"
+    assert said(wrong, profile, phone)[0] == [("card", "mismatch")]  # whatever Arc tagged it
+    assert said("one two three four", profile, topic="card")[0] == [("card", "mismatch")]
+    assert said("one two three four", profile)[0] == []
+    for text in (
+        "My reference number is four four one two",
+        "It was forty four dollars twelve cents",
+        "a charge for forty four twelve",
+        "I paid 4,412 dollars",
+        "my zip code is four four one two",
+    ):
+        assert "card" not in [kind for kind, _ in said(text, profile)[0]], text
+
+
+@pytest.mark.parametrize(
+    "text,shown",
+    [
+        ("send two hundred dollars", "$200.00"),
+        ("he wants five hundred bucks", "$500.00"),
+        ("I need to pay fifteen hundred for rent", "$1,500.00"),
+        ("a charge of forty four dollars and twelve cents", "$44.12"),
+        ("it was eight ninety nine dollars", "$899.00"),
+        ("send five grand", "$5,000.00"),
+    ],
+)
+def test_amounts_without_a_money_span(text, shown, profile):
+    kinds, links = said(text, profile)
+    assert kinds == [("money", "info")] and links[0]["display"].startswith(shown)
+
+
+def test_no_amount_where_there_is_none(profile):
+    for text in (
+        "four hundred people",
+        "I got three hundred percent",
+        "the third time",
+        "one of them",
+    ):
+        assert said(text, profile)[0] == [], text
+
+
+def test_address_numbers_and_the_card_brand(profile):
+    for text in ("I live at eighty eight Alder Street", "I live at 88 Alder Street, San Mateo"):
+        assert said(text, profile)[0] == [("address", "verified")]
+    assert said("My address is twelve Alder Street", profile)[0] == [("address", "mismatch")]
+    assert said("My Visa was declined", profile, ("entity.mention.organization", 1, 2))[0] == [
+        ("card", "known")
+    ]
+
+
+def test_stray_names_make_no_link(profile):
+    org, place = "entity.mention.organization", "entity.mention.place"
+    assert said("I called the department", profile, (org, 3, 4))[0] == []
+    assert said("I live in San Mateo", profile, (place, 3, 5))[0] == []
+    assert said("Is this Harborview Bank", profile, (org, 2, 4))[0] == []
+
+
+def test_split_and_middle_names(profile):
+    person = "entity.mention.person"
+    for text, *spans in (
+        ("I'm Maria, uh, Lopez", (person, 1, 2), (person, 3, 4)),
+        ("Maria here, Maria Lopez", (person, 0, 1), (person, 2, 4)),
+        ("Lopez. L O P E Z. Maria Lopez.", (person, 0, 1), (person, 6, 8)),
+        ("I'm Maria Elena Lopez", (person, 1, 4)),
+    ):
+        kinds, links = said(text, profile, *spans)
+        assert kinds == [("person", "verified")], text
+        assert links[0]["field"] == "customer.name" and links[0]["claim"] == "self"
+    assert said("I'm Maria, uh, Gonzalez", profile, (person, 1, 2), (person, 3, 4))[0] == [
+        ("person", "mismatch")
+    ]
+
+
+def test_a_link_without_its_turn_never_verifies(profile):
+    span = {
+        "type": "entity.mention.person",
+        "start": 0,
+        "end": 2,
+        "text": "Maria Lopez",
+        "score": 1,
+    }
+    v = Verification(profile)
+    assert v.observe(link_span(span, None, profile, "user"), "user", 0.0) == []
+    assert v.observe(link_update([span], None, profile, "user")[0], "user", 0.0) == []
+    assert v.level == "none"
+
+
+def test_retract_takes_back_matches_but_not_mismatches(arc, profile):
+    v = Verification(profile)
+    run(v, [extra(arc, "Hi, this is Maria Lopez")], profile)
+    v.observe(said("my card ends in one two three four", profile)[1][0], "user", 1.0)
+    assert v.level == "verified"
+    v.retract(2.0)
+    assert v.level == "none" and v.snapshot()["mismatches"] == 1

@@ -10,6 +10,11 @@ Rules (CONTRACT.md "Only the customer's own speech verifies"):
   recorded in ``said_by_caller`` and never verify anyone: a scammer who recites
   Maria's name and card digits proves only that he has them. Speaker ``None`` is
   ignored.
+* Only a link the speaker claims as their own (``claim == "self"``, set by
+  ``linker.link_update`` from the words around it) moves a factor. "Maria Lopez is my
+  mother" and "her card ends in ..." match the file and prove nothing.
+* When a turn shows the speaker is someone else after all, ``retract()`` takes back
+  what they had matched.
 * An alias ("Maria") does not satisfy the name factor; the full name does.
 * Two mismatches (any factors) fail verification for the session; ``failed`` is final.
 * Repeats of the same observation (same factor, position and result, e.g. an interim
@@ -108,7 +113,7 @@ class Verification:
             return []
         if speaker == "caller":
             return self._note_caller(link, at)
-        if speaker != "user":
+        if speaker != "user" or link.get("claim") != "self":
             return []
         fid = factor_of(link)
         if fid is None or fid not in self._factors or self._failed:
@@ -133,6 +138,21 @@ class Verification:
             events.append({"type": "level", "from": before, "to": self.level, "at": at})
         return events
 
+    def retract(self, at: float) -> list[dict]:
+        """The speaker turned out to be someone else: matched factors go back to pending.
+
+        Mismatches stay counted, so this is no way to reset failed attempts.
+        """
+        before = self.level
+        events = []
+        for factor in self._factors.values():
+            if factor["state"] == "matched":
+                factor.update(state="pending", at=None, evidence=None)
+                events.append({"type": "factor", **factor})
+        if self.level != before:
+            events.append({"type": "level", "from": before, "to": self.level, "at": at})
+        return events
+
     def _note_caller(self, link: Link, at: float) -> list[dict]:
         # Only details that touch the profile are worth flagging ("caller knows the card").
         if link["status"] not in ("verified", "known", "mismatch"):
@@ -142,7 +162,8 @@ class Verification:
             "status": link["status"],
             "field": link.get("field"),
             "at": at,
-            "evidence": llm_outcome(link, self._profile),
+            # what the other side knows is the point here, whoever they say it about
+            "evidence": llm_outcome({**link, "claim": "self"}, self._profile),
         }
         if any(
             e["field"] == entry["field"] and e["status"] == entry["status"]
