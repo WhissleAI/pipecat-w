@@ -216,8 +216,8 @@ checks the same decision as a second line. The graph sees only scores, tags and 
 ## Arc Guard adapters
 
 `../../../../arc-guard-adapters/` (outside the SDK: a training recipe, not shipped
-code) trains tiny streaming models over Arc's per-word read-outs:
-- a causal Mamba-3 + local-attention hybrid;
+code) trains tiny streaming models over 1-step Arc's per-word read-outs:
+- one running state per call, updated on every word;
 - heads for running scam risk, the caller's flow and distress;
 - trained on labelled synthetic bank calls, and evaluated against the hand-set gate.
 
