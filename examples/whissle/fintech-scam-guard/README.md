@@ -29,7 +29,9 @@ The voices are synthetic and the people are fictional. The page has two screens:
   agent. Pick **Just talk**, or one of 14 calls (`calls.json`) to read aloud. The
   card shows the line to say and moves on when Arc hears it.
 
-Both screens share one Arc panel, which reads top to bottom:
+The page is the agent console of a made-up bank, Harborview. Around the transcript it
+shows the customer's profile, the identity check, live assist and help articles (see
+[The bank console](#the-bank-console)). Both screens share one Arc panel, which reads top to bottom:
 1. **The verdict:** Safe, Watching, Warning signs, Scam, Send paused, Care first or
    Transfers locked, with one sentence on what that means for the Send, or for Ava.
 2. **Live, word by word:** each warning sign's probability after the latest word,
@@ -98,6 +100,28 @@ STT is Speechmatics' Agent STT endpoint with its `linden-1` model, pinned
 Needs `SPEECHMATICS_API_KEY` and an LLM key (`DASHSCOPE_API_KEY`, or `GOOGLE_API_KEY`),
 plus microphone access in the browser (allowed on `localhost` / `127.0.0.1`).
 
+## The bank console
+
+`bank/` turns Arc's read-outs into what a bank agent needs. All of it runs on this computer:
+
+- **Linking** (`linker.py`): Arc's spans are matched to the customer on file
+  (`profile.json`): the account holder, payees, cards, amounts, dates. The transcript shows
+  the value on file in place of the mask. **Cloud view** shows the masks the model gets.
+- **Identity** (`verify.py`): the full name plus a birth date, card or phone that match.
+  Only details the caller gives as their own count: "I'm Maria Lopez's husband, her card
+  ends in ..." verifies no one. Two wrong details fail the check.
+- **Live assist** (`assist.py`, `topics.py`): the call's topic, trend and next best steps,
+  from phrase rules, Arc's signals and a small text-embedding model.
+- **Help articles** (`rag.py`, `docs/`): local search over 27 short articles. Articles on
+  the customer's own account open only after verification.
+
+`session.py` connects them to a call, and gives Ava a note with no values in it
+("card digits match the card on file"). The message shapes are in `bank/CONTRACT.md`.
+
+Limits: someone who lies outright and knows two matching details will verify, as they would
+by phone. Topics are right on about four in five sentences we had not tuned for. Indirect
+signs of a person in crisis can be missed: don't rely on this alone.
+
 ## What Ava can do: tools behind a policy
 
 Ava's tools (`agent.py`) act on a mock wallet. Every call goes through a policy in code,
@@ -105,10 +129,10 @@ not only in the prompt:
 
 | Kind | Tools | Rule |
 |---|---|---|
-| read | account summary, transactions, payees, policies | always; results carry no PII (payees are labels like "brother") |
-| protective | freeze card, dispute, report scam, callback, hand-off | always, even under risk: they only make things safer |
-| money | prepare transfer | saved payees only; never runs by voice: approval in the app, then the send gate again; refused while Arc shows scam signs or after a scam report (24 h lock) |
-| account | change phone/email, unfreeze card | approval in the app; refused under risk; the new value must be a vault mask |
+| read | account summary, transactions, payees, policies, help articles | the account ones need a verified caller; payees are labels like "brother" |
+| protective | freeze card, dispute, report scam, callback, hand-off | always, even under risk: they only make things safer (a dispute needs a verified caller) |
+| money | prepare transfer | verified caller; saved payees only; never runs by voice: approval in the app, then the send gate again; refused while Arc shows scam signs or after a scam report (24 h lock) |
+| account | change phone/email, unfreeze card | verified caller; approval in the app; refused under risk; the new value must be a vault mask |
 
 The page shows each action and its decision, and the approval card is the phone's
 "approve in the app".
@@ -120,7 +144,7 @@ LLM never sees its digits.
 
 ### User stories
 
-`stories.py` runs 14 caller stories through the real agent (Arc → Qwen → tools,
+`stories.py` runs 17 caller stories through the real agent (Arc → Qwen → tools,
 without audio) and checks the tools called, the policy's answers, and that no raw
 PII reached the LLM:
 
@@ -128,7 +152,11 @@ balance · recent spend · unknown charge (freeze + dispute) · lost card · sen
 saved payee · send to someone new (refused) · "the bank told me to move my money"
 (report, lock, later transfer refused) · change phone via the vault · fees and limits
 · frustrated caller wants a person · callback · caller in distress (hand-off) ·
-calling about someone else's account (nothing shared) · reads out card and code.
+calling about someone else's account (nothing shared) · reads out card and code · won't
+say who they are · fails the identity check · knows Maria's details but isn't Maria.
+
+The replies come from a cloud model, so a run can differ: now and then it declines an
+ordinary question. `--calls` runs the 14 full calls.
 
 ```bash
 SSL_CERT_FILE=$(python -m certifi) python stories.py              # all
@@ -149,8 +177,8 @@ SSL_CERT_FILE=$(python -m certifi) python stories.py scam_report  # some
 - The policy is the config's `redact` (here `configs/contact_center.json`), read back
   from the library. A PII type the policy doesn't name is masked as `[PII]`, so
   redaction fails closed.
-- `known_pii` masks what the bank already knows about its customer (here the name and
-  card ending in `call_script.json`), whatever the model reads. This matters because
+- `known_pii` masks what the bank already knows about its customer (here every
+  value in `bank/profile.json`, in the ways people say it), whatever the model reads. This matters because
   the model alone misses some names, e.g. "Is this Maria Lopez?" at the start of a call.
 
 - `mask_codes` masks codes and PINs by rule, whatever the model reads: a 4+ digit
@@ -162,7 +190,10 @@ SSL_CERT_FILE=$(python -m certifi) python stories.py scam_report  # some
 - `mask_categories` forces categories to mask (not used here: Arc also tags some
   amounts as `contact`).
 
-Nothing after Arc sees raw words: the page, the gate, the guardian and Ava included.
+No model after Arc sees the masked words: not the gate, the guardian or Ava. A name the
+linker finds that Arc left unmasked is masked before the text reaches Ava. The page is the
+exception, by design: it runs on this computer and shows the agent the values on file. Codes
+are never shown.
 The server logs at INFO level. `--debug` turns on pipecat's debug logs, which include the
 STT service's raw transcripts, and the server warns about this when it starts.
 The page's `/timeline` serves timing only, not the script's text. The STT service, in
@@ -180,6 +211,10 @@ plus one screen cue (an address pasted during the call). Each cue has:
 - the masked words that fired it.
 
 Three fired cues pause the Send.
+
+"This is ..., and my card ends in ..." sounds like a caller posing as the bank. On Talk, when
+a sentence holds only details that match the customer on file, the signs it raised are taken
+back. Earlier signs stay.
 
 These are hand-set thresholds over single Arc heads, and the meters show their limits
 honestly. Two examples:
@@ -280,6 +315,7 @@ Keys go in the environment or in a `.env` file next to `server.py` (gitignored):
 | `DASHSCOPE_BASE_URL`   | Your workspace's OpenAI-compatible endpoint, `https://<workspace>.<region>.maas.aliyuncs.com/compatible-mode/v1` (default: the international DashScope endpoint) |
 | `GOOGLE_API_KEY`       | Optional: Gemini instead, when no `DASHSCOPE_API_KEY` is set           |
 | `AGENT_MODEL`, `AGENT_VOICE` | Optional: Ava's LLM model (default: the guardian's) and voice (`sarah`) |
+| `BANK_EMBED_MODEL_DIR` | Optional: a folder with a MiniLM ONNX model and its `tokenizer.json`, for help articles and topics. Without it, articles are found by keyword and topics by rules |
 | `GUARDIAN_MODEL`, `GUARDIAN_VOICE` | Optional: the LLM model (`qwen3.8-flash`); the Speechmatics voice (`sarah`) |
 
 With no Speechmatics key, the transcript is the script itself. It is sent as interim and
@@ -302,6 +338,7 @@ folder, or set `SSL_CERT_FILE=$(python -m certifi)`.
 - `live.py`: the live call with Ava
 - `agent.py`: Ava's prompt, tools, policy and the mock wallet
 - `stories.py`: the user-story runner
+- `bank/`: the bank console's modules, the fictional customer and the help articles
 - `static/index.html`: the page (call, Arc's cues and redaction, the phone)
 - `call_script.json`: the call, its voices and the customer's known PII.
   `make_call_audio.py` renders it to `static/call.wav` and `call_timeline.json` with
