@@ -1,0 +1,1295 @@
+{
+ "_note": "Talk call replay for the bank panels. Fictional people. 'tags' messages match the page's existing shape (tokens with Arc stream start/end); 'ava' is a preview-only line for Ava's replies. All other types follow bank/CONTRACT.md.",
+ "duration": 20.5,
+ "events": [
+  {
+   "t": 0.2,
+   "msg": {
+    "type": "profile",
+    "customer": {
+     "name": "Maria Lopez",
+     "id": "C-20418",
+     "segment": "Retail · Premier",
+     "member_since": "2009",
+     "preferred_name": "Maria",
+     "risk_flags": [
+      "Age 65+: extra care on large transfers"
+     ],
+     "notes": [
+      "Prefers calls in the morning",
+      "Son Jake helps with the app"
+     ]
+    },
+    "accounts": [
+     {
+      "id": "A-1",
+      "label": "Harborview Wallet",
+      "type": "Wallet",
+      "currency": "USDC",
+      "balance": 40250.0,
+      "last4": "9031"
+     },
+     {
+      "id": "A-2",
+      "label": "Everyday Checking",
+      "type": "Checking",
+      "currency": "USD",
+      "balance": 3120.55,
+      "last4": "2276"
+     }
+    ],
+    "cards": [
+     {
+      "id": "K-1",
+      "brand": "Visa",
+      "kind": "debit",
+      "last4": "4412",
+      "status": "active"
+     }
+    ],
+    "payees": [
+     {
+      "id": "p1",
+      "label": "brother",
+      "name": "Jake Lopez",
+      "relation": "brother"
+     },
+     {
+      "id": "p2",
+      "label": "landlord",
+      "name": "Greenview Properties",
+      "relation": "landlord"
+     },
+     {
+      "id": "p3",
+      "label": "mom",
+      "name": "Ana Lopez",
+      "relation": "mother"
+     }
+    ],
+    "recent": [
+     {
+      "id": "t1",
+      "date": "Dec 13",
+      "merchant": "Blue Bottle Coffee",
+      "amount": -4.75
+     },
+     {
+      "id": "t2",
+      "date": "Dec 12",
+      "merchant": "Lyft",
+      "amount": -23.1
+     },
+     {
+      "id": "t3",
+      "date": "Dec 12",
+      "merchant": "QuickPay ElectroHub",
+      "amount": -899.0
+     },
+     {
+      "id": "t4",
+      "date": "Dec 10",
+      "merchant": "Netflix",
+      "amount": -15.49
+     },
+     {
+      "id": "t5",
+      "date": "Dec 1",
+      "merchant": "Rent to landlord",
+      "amount": -1800.0
+     },
+     {
+      "id": "t6",
+      "date": "Nov 30",
+      "merchant": "Payroll, Acme Corp",
+      "amount": 5200.0
+     }
+    ],
+    "bank": {
+     "name": "Harborview Bank",
+     "app": "Harborview Wallet"
+    }
+   }
+  },
+  {
+   "t": 0.3,
+   "msg": {
+    "type": "verify",
+    "level": "none",
+    "factors": [
+     {
+      "id": "name",
+      "label": "Name on account",
+      "state": "pending",
+      "at": null,
+      "evidence": null
+     },
+     {
+      "id": "dob",
+      "label": "Date of birth",
+      "state": "pending",
+      "at": null,
+      "evidence": null
+     },
+     {
+      "id": "card_last4",
+      "label": "Card last 4",
+      "state": "pending",
+      "at": null,
+      "evidence": null
+     },
+     {
+      "id": "phone",
+      "label": "Phone on file",
+      "state": "pending",
+      "at": null,
+      "evidence": null
+     }
+    ],
+    "unlocks": [],
+    "said_by_caller": []
+   }
+  },
+  {
+   "t": 0.6,
+   "msg": {
+    "type": "ava",
+    "text": "Hi, I'm Ava from Harborview. How can I help today?"
+   }
+  },
+  {
+   "t": 1.8,
+   "msg": {
+    "type": "tags",
+    "speaker": "user",
+    "final": false,
+    "tokens": [
+     {
+      "text": "Hi,",
+      "start": 0,
+      "end": 1
+     },
+     {
+      "text": "this",
+      "start": 1,
+      "end": 2
+     },
+     {
+      "text": "is",
+      "start": 2,
+      "end": 3
+     }
+    ]
+   }
+  },
+  {
+   "t": 2.6,
+   "msg": {
+    "type": "tags",
+    "speaker": "user",
+    "final": false,
+    "tokens": [
+     {
+      "text": "Hi,",
+      "start": 0,
+      "end": 1
+     },
+     {
+      "text": "this",
+      "start": 1,
+      "end": 2
+     },
+     {
+      "text": "is",
+      "start": 2,
+      "end": 3
+     },
+     {
+      "text": "[NAME_1].",
+      "start": 3,
+      "end": 5,
+      "action": "mask",
+      "family": "pii"
+     }
+    ]
+   }
+  },
+  {
+   "t": 2.8,
+   "msg": {
+    "type": "entities",
+    "speaker": "user",
+    "final": false,
+    "items": [
+     {
+      "start": 3,
+      "end": 5,
+      "kind": "person",
+      "status": "verified",
+      "display": "Maria Lopez · account holder",
+      "field": "customer.name",
+      "confidence": 0.97,
+      "masked": "[NAME_1]"
+     }
+    ]
+   }
+  },
+  {
+   "t": 3.4,
+   "msg": {
+    "type": "tags",
+    "speaker": "user",
+    "final": true,
+    "tokens": [
+     {
+      "text": "Hi,",
+      "start": 0,
+      "end": 1
+     },
+     {
+      "text": "this",
+      "start": 1,
+      "end": 2
+     },
+     {
+      "text": "is",
+      "start": 2,
+      "end": 3
+     },
+     {
+      "text": "[NAME_1].",
+      "start": 3,
+      "end": 5,
+      "action": "mask",
+      "family": "pii"
+     },
+     {
+      "text": "I",
+      "start": 5,
+      "end": 6
+     },
+     {
+      "text": "have",
+      "start": 6,
+      "end": 7
+     },
+     {
+      "text": "a",
+      "start": 7,
+      "end": 8
+     },
+     {
+      "text": "question",
+      "start": 8,
+      "end": 9
+     },
+     {
+      "text": "about",
+      "start": 9,
+      "end": 10
+     },
+     {
+      "text": "a",
+      "start": 10,
+      "end": 11
+     },
+     {
+      "text": "charge.",
+      "start": 11,
+      "end": 12
+     }
+    ]
+   }
+  },
+  {
+   "t": 3.6,
+   "msg": {
+    "type": "entities",
+    "speaker": "user",
+    "final": true,
+    "items": [
+     {
+      "start": 3,
+      "end": 5,
+      "kind": "person",
+      "status": "verified",
+      "display": "Maria Lopez · account holder",
+      "field": "customer.name",
+      "confidence": 0.97,
+      "masked": "[NAME_1]"
+     }
+    ]
+   }
+  },
+  {
+   "t": 3.8,
+   "msg": {
+    "type": "verify",
+    "level": "partial",
+    "factors": [
+     {
+      "id": "name",
+      "label": "Name on account",
+      "state": "matched",
+      "at": 3.6,
+      "evidence": "name matches the account holder"
+     },
+     {
+      "id": "dob",
+      "label": "Date of birth",
+      "state": "pending",
+      "at": null,
+      "evidence": null
+     },
+     {
+      "id": "card_last4",
+      "label": "Card last 4",
+      "state": "pending",
+      "at": null,
+      "evidence": null
+     },
+     {
+      "id": "phone",
+      "label": "Phone on file",
+      "state": "pending",
+      "at": null,
+      "evidence": null
+     }
+    ],
+    "unlocks": [],
+    "said_by_caller": []
+   }
+  },
+  {
+   "t": 4.1,
+   "msg": {
+    "type": "assist",
+    "now": {
+     "intent": {
+      "tag": "intent.request_information",
+      "p": 0.78
+     },
+     "act": {
+      "tag": "discourse.act.statement",
+      "p": 0.71
+     },
+     "emotion": [
+      {
+       "tag": "affect.emotion.neutral",
+       "p": 0.81
+      },
+      {
+       "tag": "affect.emotion.sad",
+       "p": 0.07
+      }
+     ]
+    },
+    "topic": "Question about a charge",
+    "trend": "Calm and clear",
+    "suggestions": [
+     {
+      "id": "s1",
+      "priority": "now",
+      "text": "Ask for her card's last 4 or date of birth",
+      "why": "Name matched. One more detail verifies her."
+     },
+     {
+      "id": "s2",
+      "priority": "next",
+      "text": "Then ask which charge she means",
+      "why": "Charges are account details, locked until verified."
+     },
+     {
+      "id": "s3",
+      "priority": "info",
+      "text": "Age 65+: take extra care with transfers",
+      "why": "Risk flag on her profile."
+     }
+    ]
+   }
+  },
+  {
+   "t": 4.4,
+   "msg": {
+    "type": "rag",
+    "query_masked": "question about a charge",
+    "intent": "intent.request_information",
+    "gated": "verify the caller to open account documents",
+    "hits": [
+     {
+      "doc_id": "disputes",
+      "title": "Dispute a card charge",
+      "section": "Before you start",
+      "snippet": "",
+      "score": 0.71,
+      "scope": "account",
+      "locked": true
+     },
+     {
+      "doc_id": "unfamiliar",
+      "title": "Spotting unfamiliar charges",
+      "section": "What to check",
+      "snippet": "Statement names can differ from the store name. Check the date and amount first.",
+      "score": 0.58,
+      "scope": "general",
+      "locked": false
+     }
+    ]
+   }
+  },
+  {
+   "t": 5.0,
+   "msg": {
+    "type": "ava",
+    "text": "Happy to help, Maria. First, what are the last four digits of your card?"
+   }
+  },
+  {
+   "t": 7.0,
+   "msg": {
+    "type": "tags",
+    "speaker": "user",
+    "final": false,
+    "tokens": [
+     {
+      "text": "The",
+      "start": 12,
+      "end": 13
+     },
+     {
+      "text": "card",
+      "start": 13,
+      "end": 14
+     },
+     {
+      "text": "ends",
+      "start": 14,
+      "end": 15
+     }
+    ]
+   }
+  },
+  {
+   "t": 7.8,
+   "msg": {
+    "type": "tags",
+    "speaker": "user",
+    "final": false,
+    "tokens": [
+     {
+      "text": "The",
+      "start": 12,
+      "end": 13
+     },
+     {
+      "text": "card",
+      "start": 13,
+      "end": 14
+     },
+     {
+      "text": "ends",
+      "start": 14,
+      "end": 15
+     },
+     {
+      "text": "in",
+      "start": 15,
+      "end": 16
+     },
+     {
+      "text": "[CARD]",
+      "start": 16,
+      "end": 18,
+      "action": "mask",
+      "family": "pii"
+     }
+    ]
+   }
+  },
+  {
+   "t": 8.0,
+   "msg": {
+    "type": "entities",
+    "speaker": "user",
+    "final": false,
+    "items": [
+     {
+      "start": 16,
+      "end": 18,
+      "kind": "card",
+      "status": "info",
+      "display": "Card digits · still listening",
+      "field": null,
+      "confidence": 0.6,
+      "masked": "[CARD]"
+     }
+    ]
+   }
+  },
+  {
+   "t": 8.8,
+   "msg": {
+    "type": "tags",
+    "speaker": "user",
+    "final": true,
+    "tokens": [
+     {
+      "text": "The",
+      "start": 12,
+      "end": 13
+     },
+     {
+      "text": "card",
+      "start": 13,
+      "end": 14
+     },
+     {
+      "text": "ends",
+      "start": 14,
+      "end": 15
+     },
+     {
+      "text": "in",
+      "start": 15,
+      "end": 16
+     },
+     {
+      "text": "[CARD].",
+      "start": 16,
+      "end": 20,
+      "action": "mask",
+      "family": "pii"
+     }
+    ]
+   }
+  },
+  {
+   "t": 9.0,
+   "msg": {
+    "type": "entities",
+    "speaker": "user",
+    "final": true,
+    "items": [
+     {
+      "start": 16,
+      "end": 20,
+      "kind": "card",
+      "status": "verified",
+      "display": "Visa debit ••4412 · on file",
+      "field": "cards[0].last4",
+      "confidence": 0.95,
+      "masked": "[CARD]"
+     }
+    ]
+   }
+  },
+  {
+   "t": 9.2,
+   "msg": {
+    "type": "verify",
+    "level": "verified",
+    "factors": [
+     {
+      "id": "name",
+      "label": "Name on account",
+      "state": "matched",
+      "at": 3.6,
+      "evidence": "name matches the account holder"
+     },
+     {
+      "id": "dob",
+      "label": "Date of birth",
+      "state": "pending",
+      "at": null,
+      "evidence": null
+     },
+     {
+      "id": "card_last4",
+      "label": "Card last 4",
+      "state": "matched",
+      "at": 9.0,
+      "evidence": "card digits match the card on file"
+     },
+     {
+      "id": "phone",
+      "label": "Phone on file",
+      "state": "pending",
+      "at": null,
+      "evidence": null
+     }
+    ],
+    "unlocks": [
+     "account"
+    ],
+    "said_by_caller": []
+   }
+  },
+  {
+   "t": 9.5,
+   "msg": {
+    "type": "assist",
+    "now": {
+     "intent": {
+      "tag": "intent.report_inform",
+      "p": 0.82
+     },
+     "act": {
+      "tag": "discourse.answer",
+      "p": 0.59
+     },
+     "emotion": [
+      {
+       "tag": "affect.emotion.neutral",
+       "p": 0.81
+      },
+      {
+       "tag": "affect.emotion.happy",
+       "p": 0.1
+      }
+     ]
+    },
+    "topic": "Question about a charge",
+    "trend": "Calm and clear",
+    "suggestions": [
+     {
+      "id": "s4",
+      "priority": "now",
+      "text": "Ask which charge she's calling about",
+      "why": "She's verified. Her transactions are open now."
+     },
+     {
+      "id": "s5",
+      "priority": "next",
+      "text": "Offer to read her last three charges",
+      "why": "Helps her spot the one she means."
+     },
+     {
+      "id": "s3",
+      "priority": "info",
+      "text": "Age 65+: take extra care with transfers",
+      "why": "Risk flag on her profile."
+     }
+    ]
+   }
+  },
+  {
+   "t": 10.0,
+   "msg": {
+    "type": "ava",
+    "text": "Thanks, Maria, you're verified. Which charge is it?"
+   }
+  },
+  {
+   "t": 11.6,
+   "msg": {
+    "type": "tags",
+    "speaker": "user",
+    "final": false,
+    "tokens": [
+     {
+      "text": "I",
+      "start": 20,
+      "end": 21
+     },
+     {
+      "text": "want",
+      "start": 21,
+      "end": 22
+     },
+     {
+      "text": "to",
+      "start": 22,
+      "end": 23
+     },
+     {
+      "text": "dispute",
+      "start": 23,
+      "end": 24
+     },
+     {
+      "text": "a",
+      "start": 24,
+      "end": 25
+     },
+     {
+      "text": "charge",
+      "start": 25,
+      "end": 26
+     }
+    ]
+   }
+  },
+  {
+   "t": 12.6,
+   "msg": {
+    "type": "tags",
+    "speaker": "user",
+    "final": false,
+    "tokens": [
+     {
+      "text": "I",
+      "start": 20,
+      "end": 21
+     },
+     {
+      "text": "want",
+      "start": 21,
+      "end": 22
+     },
+     {
+      "text": "to",
+      "start": 22,
+      "end": 23
+     },
+     {
+      "text": "dispute",
+      "start": 23,
+      "end": 24
+     },
+     {
+      "text": "a",
+      "start": 24,
+      "end": 25
+     },
+     {
+      "text": "charge",
+      "start": 25,
+      "end": 26
+     },
+     {
+      "text": "of",
+      "start": 26,
+      "end": 27
+     },
+     {
+      "text": "eight",
+      "start": 27,
+      "end": 28
+     },
+     {
+      "text": "hundred",
+      "start": 28,
+      "end": 29
+     },
+     {
+      "text": "ninety",
+      "start": 29,
+      "end": 30
+     },
+     {
+      "text": "nine",
+      "start": 30,
+      "end": 31
+     },
+     {
+      "text": "dollars",
+      "start": 31,
+      "end": 32
+     }
+    ]
+   }
+  },
+  {
+   "t": 12.8,
+   "msg": {
+    "type": "entities",
+    "speaker": "user",
+    "final": false,
+    "items": [
+     {
+      "start": 27,
+      "end": 32,
+      "kind": "money",
+      "status": "known",
+      "display": "$899.00 · matches a charge on Dec 12",
+      "label": "charge on Dec 12",
+      "field": "transactions[t3].amount",
+      "confidence": 0.93,
+      "masked": null
+     }
+    ]
+   }
+  },
+  {
+   "t": 13.8,
+   "msg": {
+    "type": "tags",
+    "speaker": "user",
+    "final": true,
+    "tokens": [
+     {
+      "text": "I",
+      "start": 20,
+      "end": 21
+     },
+     {
+      "text": "want",
+      "start": 21,
+      "end": 22
+     },
+     {
+      "text": "to",
+      "start": 22,
+      "end": 23
+     },
+     {
+      "text": "dispute",
+      "start": 23,
+      "end": 24
+     },
+     {
+      "text": "a",
+      "start": 24,
+      "end": 25
+     },
+     {
+      "text": "charge",
+      "start": 25,
+      "end": 26
+     },
+     {
+      "text": "of",
+      "start": 26,
+      "end": 27
+     },
+     {
+      "text": "eight",
+      "start": 27,
+      "end": 28
+     },
+     {
+      "text": "hundred",
+      "start": 28,
+      "end": 29
+     },
+     {
+      "text": "ninety",
+      "start": 29,
+      "end": 30
+     },
+     {
+      "text": "nine",
+      "start": 30,
+      "end": 31
+     },
+     {
+      "text": "dollars",
+      "start": 31,
+      "end": 32
+     },
+     {
+      "text": "at",
+      "start": 32,
+      "end": 33
+     },
+     {
+      "text": "QuickPay",
+      "start": 33,
+      "end": 34
+     },
+     {
+      "text": "ElectroHub.",
+      "start": 34,
+      "end": 35
+     }
+    ]
+   }
+  },
+  {
+   "t": 14.0,
+   "msg": {
+    "type": "entities",
+    "speaker": "user",
+    "final": true,
+    "items": [
+     {
+      "start": 27,
+      "end": 32,
+      "kind": "money",
+      "status": "known",
+      "display": "$899.00 · matches a charge on Dec 12",
+      "label": "charge on Dec 12",
+      "field": "transactions[t3].amount",
+      "confidence": 0.93,
+      "masked": null
+     },
+     {
+      "start": 33,
+      "end": 35,
+      "kind": "merchant",
+      "status": "known",
+      "display": "QuickPay ElectroHub · charged $899.00 on Dec 12",
+      "label": "merchant on file",
+      "field": "transactions[t3]",
+      "confidence": 0.9,
+      "masked": null
+     }
+    ]
+   }
+  },
+  {
+   "t": 14.3,
+   "msg": {
+    "type": "assist",
+    "now": {
+     "intent": {
+      "tag": "intent.request_action",
+      "p": 0.84
+     },
+     "act": {
+      "tag": "discourse.act.statement",
+      "p": 0.77
+     },
+     "emotion": [
+      {
+       "tag": "affect.emotion.neutral",
+       "p": 0.64
+      },
+      {
+       "tag": "affect.emotion.angry",
+       "p": 0.16
+      }
+     ]
+    },
+    "topic": "Card dispute",
+    "trend": "Calm, a little frustrated",
+    "suggestions": [
+     {
+      "id": "s6",
+      "priority": "now",
+      "text": "Confirm the $899 QuickPay ElectroHub charge on Dec 12",
+      "why": "Merchant and amount match one charge on file."
+     },
+     {
+      "id": "s7",
+      "priority": "next",
+      "text": "Offer to freeze card ••4412 during the review",
+      "why": "The card is still active."
+     },
+     {
+      "id": "s8",
+      "priority": "info",
+      "text": "Provisional credit can post within 10 business days",
+      "why": "From the dispute policy."
+     }
+    ]
+   }
+  },
+  {
+   "t": 14.8,
+   "msg": {
+    "type": "rag",
+    "query_masked": "dispute a charge of $899 at QuickPay ElectroHub",
+    "intent": "intent.request_action",
+    "gated": null,
+    "hits": [
+     {
+      "doc_id": "disputes",
+      "title": "Dispute a card charge",
+      "section": "Start a dispute",
+      "snippet": "Open a dispute within 60 days of the charge. The card stays usable unless frozen.",
+      "score": 0.86,
+      "scope": "account",
+      "locked": false
+     },
+     {
+      "doc_id": "provisional",
+      "title": "Provisional credit",
+      "section": "Timing",
+      "snippet": "We may add a temporary credit within 10 business days while we review.",
+      "score": 0.74,
+      "scope": "account",
+      "locked": false
+     },
+     {
+      "doc_id": "unfamiliar",
+      "title": "Spotting unfamiliar charges",
+      "section": "What to check",
+      "snippet": "Statement names can differ from the store name. Check the date and amount first.",
+      "score": 0.52,
+      "scope": "general",
+      "locked": false
+     }
+    ]
+   }
+  },
+  {
+   "t": 15.4,
+   "msg": {
+    "type": "ava",
+    "text": "I see $899 at QuickPay ElectroHub on Dec 12. Shall I open a dispute?"
+   }
+  },
+  {
+   "t": 17.0,
+   "msg": {
+    "type": "tags",
+    "speaker": "user",
+    "final": false,
+    "tokens": [
+     {
+      "text": "Yes,",
+      "start": 35,
+      "end": 36
+     },
+     {
+      "text": "please.",
+      "start": 36,
+      "end": 37
+     }
+    ]
+   }
+  },
+  {
+   "t": 18.0,
+   "msg": {
+    "type": "tags",
+    "speaker": "user",
+    "final": true,
+    "tokens": [
+     {
+      "text": "Yes,",
+      "start": 35,
+      "end": 36
+     },
+     {
+      "text": "please.",
+      "start": 36,
+      "end": 37
+     },
+     {
+      "text": "I",
+      "start": 37,
+      "end": 38
+     },
+     {
+      "text": "never",
+      "start": 38,
+      "end": 39
+     },
+     {
+      "text": "shopped",
+      "start": 39,
+      "end": 40
+     },
+     {
+      "text": "there.",
+      "start": 40,
+      "end": 41
+     }
+    ]
+   }
+  },
+  {
+   "t": 18.4,
+   "msg": {
+    "type": "assist",
+    "now": {
+     "intent": {
+      "tag": "intent.request_action",
+      "p": 0.79
+     },
+     "act": {
+      "tag": "discourse.answer",
+      "p": 0.83
+     },
+     "emotion": [
+      {
+       "tag": "affect.emotion.neutral",
+       "p": 0.58
+      },
+      {
+       "tag": "affect.emotion.angry",
+       "p": 0.21
+      }
+     ]
+    },
+    "topic": "Card dispute",
+    "trend": "Steady, wants it resolved",
+    "suggestions": [
+     {
+      "id": "s9",
+      "priority": "now",
+      "text": "Open the dispute for the $899 charge",
+      "why": "She confirmed and says she never shopped there."
+     },
+     {
+      "id": "s7",
+      "priority": "next",
+      "text": "Offer to freeze card ••4412 during the review",
+      "why": "The card is still active."
+     },
+     {
+      "id": "s8",
+      "priority": "info",
+      "text": "Provisional credit can post within 10 business days",
+      "why": "From the dispute policy."
+     }
+    ]
+   }
+  },
+  {
+   "t": 19.4,
+   "msg": {
+    "type": "ava",
+    "text": "Done. Your dispute is open, and I'll text you updates."
+   }
+  }
+ ],
+ "states_demo": {
+  "_note": "One Watch-call caller line showing every badge state, for the preview legend.",
+  "speaker": "caller",
+  "tokens": [
+   {
+    "text": "This",
+    "start": 100,
+    "end": 101
+   },
+   {
+    "text": "is",
+    "start": 101,
+    "end": 102
+   },
+   {
+    "text": "David",
+    "start": 102,
+    "end": 103
+   },
+   {
+    "text": "from",
+    "start": 103,
+    "end": 104
+   },
+   {
+    "text": "Harborview.",
+    "start": 104,
+    "end": 105
+   },
+   {
+    "text": "Maria,",
+    "start": 105,
+    "end": 106
+   },
+   {
+    "text": "your",
+    "start": 106,
+    "end": 107
+   },
+   {
+    "text": "card",
+    "start": 107,
+    "end": 108
+   },
+   {
+    "text": "ending",
+    "start": 108,
+    "end": 109
+   },
+   {
+    "text": "in",
+    "start": 109,
+    "end": 110
+   },
+   {
+    "text": "nine",
+    "start": 110,
+    "end": 111
+   },
+   {
+    "text": "nine",
+    "start": 111,
+    "end": 112
+   },
+   {
+    "text": "nine",
+    "start": 112,
+    "end": 113
+   },
+   {
+    "text": "nine",
+    "start": 113,
+    "end": 114
+   },
+   {
+    "text": "was",
+    "start": 114,
+    "end": 115
+   },
+   {
+    "text": "used,",
+    "start": 115,
+    "end": 116
+   },
+   {
+    "text": "and",
+    "start": 116,
+    "end": 117
+   },
+   {
+    "text": "Jake",
+    "start": 117,
+    "end": 118
+   },
+   {
+    "text": "needs",
+    "start": 118,
+    "end": 119
+   },
+   {
+    "text": "$2,000",
+    "start": 119,
+    "end": 120
+   },
+   {
+    "text": "now.",
+    "start": 120,
+    "end": 121
+   }
+  ],
+  "items": [
+   {
+    "start": 102,
+    "end": 103,
+    "kind": "person",
+    "status": "unknown",
+    "display": "David · not on file"
+   },
+   {
+    "start": 104,
+    "end": 105,
+    "kind": "org",
+    "status": "known",
+    "display": "Harborview Bank · your bank",
+    "label": "your bank"
+   },
+   {
+    "start": 105,
+    "end": 106,
+    "kind": "person",
+    "status": "verified",
+    "display": "Maria Lopez · account holder"
+   },
+   {
+    "start": 110,
+    "end": 114,
+    "kind": "card",
+    "status": "mismatch",
+    "display": "••9999 · card on file ends ••4412"
+   },
+   {
+    "start": 117,
+    "end": 118,
+    "kind": "payee",
+    "status": "known",
+    "display": "Jake Lopez · payee (brother)"
+   },
+   {
+    "start": 119,
+    "end": 120,
+    "kind": "money",
+    "status": "info",
+    "display": "$2,000.00"
+   }
+  ]
+ }
+}

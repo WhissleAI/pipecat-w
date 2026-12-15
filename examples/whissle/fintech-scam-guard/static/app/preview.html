@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bank panels · preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="bank.css">
+<style>
+/* page chrome copied from index.html so the panels are judged in place */
+:root{--bg:#07130d;--panel:#0e2219;--raise:#14301f;--line:#1f3d2e;--text:#eafaf2;--mute:#86a596;--act:#7FD9C2;--coral:#ff6b57;--amber:#f2c14e;--ink:#0b1a13;
+  --display:"Space Grotesk",system-ui,sans-serif;--body:"Inter",system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font:15px/1.45 var(--body);background:var(--bg);color:var(--text);overflow:hidden}
+button{font:600 14px var(--body);border:0;border-radius:999px;padding:8px 16px;cursor:pointer;color:inherit;background:none}
+.primary{background:var(--act);color:var(--ink)} .ghost{border:1px solid var(--line);color:var(--text)}
+:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+header{height:64px;display:flex;align-items:center;gap:16px;padding:0 28px;border-bottom:1px solid var(--line)}
+.brand{font:700 18px var(--display);white-space:nowrap} .brand span{color:var(--mute);font:400 13px var(--body);margin-left:10px}
+.ctl{margin-left:auto;display:flex;gap:10px;align-items:center}
+.timer{font:500 14px var(--display);color:var(--act);font-variant-numeric:tabular-nums;min-width:40px;text-align:right}
+main{height:calc(100% - 64px);padding:20px 28px;display:grid;grid-template-columns:minmax(360px,1fr) auto;gap:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px 20px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.label{font:600 11px var(--body);letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin-bottom:10px}
+.callbar{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.avatar{width:40px;height:40px;border-radius:50%;background:var(--raise);display:grid;place-items:center;font:600 16px var(--display);color:var(--act);flex:none}
+.who{flex:1} .who b{display:block;font:600 16px var(--display)} .who small{color:var(--mute);font-size:13px}
+.transcript{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px}
+.turn{max-width:88%;animation:rise .2s} .turn.right{align-self:flex-end;text-align:right}
+.turn .spk{font-size:11px;color:var(--mute);margin-bottom:3px;letter-spacing:.04em} .turn.ava .spk{color:var(--act)}
+.bubble{display:inline-block;text-align:left;padding:9px 13px;border-radius:14px;background:var(--raise);line-height:1.7}
+.turn.right .bubble{background:#1b3a2b} .turn.ava .bubble{background:#0f2b33;border:1px solid #1d4a52}
+.turn.interim .bubble{opacity:.7}
+.m{font:600 11px var(--body);color:var(--ink);background:var(--act);border-radius:6px;padding:1px 6px;letter-spacing:.03em}
+.legend{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.legend .bubble{background:var(--raise)}
+.side{overflow-y:auto;min-height:0;padding-right:2px}
+.side .bk-layout{grid-template-columns:300px 360px}
+@media (max-width:1250px){main{grid-template-columns:1fr;overflow-y:auto}.side{overflow:visible}}
+@keyframes rise{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Bank panels<span>preview · Talk call replay</span></div>
+  <div class="ctl"><span class="timer" id="clock" aria-label="Replay time">0:00</span>
+    <button class="ghost" id="endBtn">Jump to end</button><button class="primary" id="playBtn">↺ Replay</button></div>
+</header>
+<main>
+  <section class="panel" aria-label="Call transcript">
+    <div class="callbar"><div class="avatar" aria-hidden="true">A</div>
+      <div class="who"><b>Ava · wallet assistant</b><small>Maria is on the line</small></div></div>
+    <div class="transcript" id="tText"></div>
+    <div class="legend">
+      <div class="label">Badge states · a scam caller's line</div>
+      <div class="turn" data-spk="caller"><div class="bubble" id="legend"></div></div>
+    </div>
+  </section>
+  <div class="side" id="bank"></div>
+</main>
+<script type="module">
+import {mountBankPanels, applyBankMessage, highlightEntities, clearEntities} from "./bank.js";
+
+const fx = await (await fetch("fixture.json")).json();
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const tokenHtml = t => `<span class="tok${t.action === "mask" ? " m" : ""}" data-s="${t.start}" data-e="${t.end}">${esc(t.text)}</span>`;
+const box = document.getElementById("tText");
+let panels, openEl = null, openSeg = null, timers = [], t0 = 0, tick = 0;
+
+// the legend: one static caller line showing every badge state
+const lg = document.getElementById("legend");
+lg.innerHTML = fx.states_demo.tokens.map(tokenHtml).join(" ");
+highlightEntities(lg.parentElement, {speaker: fx.states_demo.speaker, final: true, items: fx.states_demo.items});
+
+function turn(who, cls) {
+  const el = document.createElement("div");
+  el.className = `turn ${cls}`; el.dataset.spk = who === "ava" ? "agent" : "user";
+  el.innerHTML = `<div class="spk">${who === "ava" ? "AVA" : "MARIA"}</div><div class="bubble"></div>`;
+  box.appendChild(el); return el;
+}
+
+// mirrors index.html onTags: one bubble per turn, interim segment re-rendered on every update
+function onTags(m) {
+  if (!openEl) {
+    const last = box.lastElementChild;
+    openEl = last?.dataset.spk === "user" ? last : turn("maria", "right");
+    openEl.classList.add("interim");
+    const bubble = openEl.querySelector(".bubble");
+    openSeg = document.createElement("span");
+    if (bubble.childNodes.length) bubble.append(" ");
+    bubble.append(openSeg);
+  }
+  openSeg.innerHTML = m.tokens.map(tokenHtml).join(" ");
+  if (m.final) { openEl.classList.remove("interim"); openEl = null; }
+  box.scrollTop = 1e9;
+}
+
+function handle(m) {
+  if (m.type === "tags") return onTags(m);
+  if (m.type === "ava") { turn("ava", "ava").querySelector(".bubble").textContent = m.text; box.scrollTop = 1e9; return; }
+  applyBankMessage(m, {panels, transcript: box});
+}
+
+function reset() {
+  timers.forEach(clearTimeout); timers = []; cancelAnimationFrame(tick);
+  clearEntities(box); box.innerHTML = ""; openEl = openSeg = null;
+  panels = mountBankPanels(document.getElementById("bank"));
+}
+
+function play() {
+  reset(); t0 = performance.now();
+  for (const e of fx.events) timers.push(setTimeout(() => handle(e.msg), e.t * 1000));
+  const clk = document.getElementById("clock");
+  const loop = () => {
+    const s = Math.min(fx.duration, (performance.now() - t0) / 1000);
+    clk.textContent = `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+    if (s < fx.duration) tick = requestAnimationFrame(loop);
+  };
+  loop();
+}
+
+function jumpToEnd() {
+  reset(); fx.events.forEach(e => handle(e.msg));
+  document.getElementById("clock").textContent = "0:20";
+}
+
+document.getElementById("playBtn").onclick = play;
+document.getElementById("endBtn").onclick = jumpToEnd;
+const at = new URLSearchParams(location.search).get("t");
+if (at != null) { reset(); fx.events.filter(e => e.t <= +at).forEach(e => handle(e.msg)); document.getElementById("clock").textContent = `0:${String(Math.min(20, Math.floor(+at))).padStart(2, "0")}`; } else play();
+window.__bank = {handle, reset, fx};
+</script>
+</body>
+</html>
