@@ -27,9 +27,9 @@ load_dotenv(HERE / ".env")
 os.environ.setdefault("ARCTAG_HOME", str(HERE.parents[3] / "arc-tagger-c"))
 
 from agent import AGENT_PROMPT, AgentSession, MockBank  # noqa: E402
+from bank.session import BankSession  # noqa: E402
 from gate import SendGate  # noqa: E402
 from loguru import logger  # noqa: E402
-from bank.session import BankSession  # noqa: E402
 from server import ARCTAG_HOME, CUSTOMER, PageSink  # noqa: E402
 from turn_guard import TurnGuard, load_arc_guard  # noqa: E402
 
