@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harborview Bank · agent console · Whissle Arc</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app/bank.css">
+<style>
+:root{
+  /* white page; teal is the brand and "protected"; green, amber and red mean only go, check, stop */
+  --bg:#ffffff; --panel:#ffffff; --raise:#f4f7f5; --line:#dfe7e3; --text:#11211a; --mute:#566860; --act:#7FD9C2; --act-ink:#0b6b58; --act-soft:#e8f8f3;
+  --ok:#12a150; --ok-ink:#0a6b36; --ok-soft:#e6f6ec; --ok-line:#a9dfbe;
+  --amber:#f2a60d; --amber-ink:#815000; --amber-soft:#fff4da; --amber-line:#f3d48b;
+  --coral:#e23b2e; --coral-ink:#b02318; --coral-soft:#fdebe9; --coral-line:#f3b6af;
+  --green:#12a150; --green-ink:#0a6b36; --ink:#0b1a13;
+  --display:"Space Grotesk",system-ui,sans-serif; --body:"Inter",system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font:15px/1.45 var(--body);background:var(--bg);color:var(--text);overflow:hidden}
+button{font:600 14px var(--body);border:0;border-radius:999px;padding:10px 18px;cursor:pointer;color:inherit;background:none}
+button:disabled{opacity:.4;cursor:default}
+.primary{background:var(--act);color:var(--ink)}
+.primary:hover{background:#6accb4}
+.ghost{border:1px solid var(--line);color:var(--text)}
+.danger{background:var(--coral-ink);color:#fff}
+[hidden]{display:none!important}
+
+header{height:64px;display:flex;align-items:center;gap:24px;padding:0 28px;border-bottom:1px solid var(--line)}
+.brand{font:700 18px var(--display);white-space:nowrap}
+.tabs{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px;margin:0 auto}
+.tabs button{padding:8px 20px;color:var(--mute)}
+.tabs button.on{background:var(--raise);color:var(--text)}
+.local{font-size:12px;color:var(--mute);display:flex;gap:6px;align-items:center;white-space:nowrap}
+.key{display:flex;gap:14px;font-size:12px;color:var(--mute);white-space:nowrap}
+.key span{display:flex;gap:6px;align-items:center}
+.key i{width:9px;height:9px;border-radius:50%;background:var(--ok)} .key .k-warn i{background:var(--amber)} .key .k-stop i{background:var(--coral)}
+/* Lulu's words, checked: the colour, an icon and a word always go together */
+.ck{border-bottom:2px solid var(--ck);background:var(--ck-soft);border-radius:4px 4px 0 0;padding:0 2px}
+.ck-ok{--ck:var(--ok);--ck-soft:var(--ok-soft);--ck-ink:var(--ok-ink);--ck-line:var(--ok-line)}
+.ck-warn{--ck:var(--amber);--ck-soft:var(--amber-soft);--ck-ink:var(--amber-ink);--ck-line:var(--amber-line)}
+.ck-stop{--ck:var(--coral);--ck-soft:var(--coral-soft);--ck-ink:var(--coral-ink);--ck-line:var(--coral-line)}
+.ckb{display:inline-flex;gap:4px;align-items:center;font:600 11px/1 var(--body);color:var(--ck-ink);background:var(--ck-soft);border:1px solid var(--ck-line);border-radius:999px;padding:3px 8px;margin:0 2px 0 4px;white-space:nowrap;cursor:default}
+.ckb em{font-style:normal;font-weight:500;font-variant-numeric:tabular-nums}
+.ckd{margin-top:5px;font-size:12px;color:var(--mute)}
+.ckd summary{color:var(--mute)} .ckd ul{list-style:none;margin-top:4px;display:flex;flex-direction:column;gap:3px}
+.ckd li::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ck);margin-right:6px}
+
+main{height:calc(100% - 64px);padding:16px 20px;display:grid;gap:14px;grid-template-rows:minmax(0,1fr)}
+/* agent console: customer + identity on the left, the call in the middle with assist and documents under it */
+.rail,.center{display:flex;flex-direction:column;gap:14px;min-height:0}
+.center>.panel{flex:1 1 0}
+.tray{flex:0 0 312px;display:grid;grid-template-columns:1fr 1fr;gap:14px;min-height:0}
+.rail>.bk-panel,.tray>.bk-panel{overflow-y:auto;min-height:0;scrollbar-width:thin}
+#bkProfile{flex:1 1 auto} #bkVerify{flex:none}
+#bkProfile .bk-profile{gap:10px}
+#bkProfile .bk-pf-sec{padding-top:8px}
+#bkVerify .bk-check{padding:3px 0;gap:4px 8px} #bkVerify .bk-group .bk-check{padding:2px 0} #bkVerify .bk-group ol{padding-left:0!important;border-left:0;margin-left:0!important} #bkVerify .bk-group{padding-top:6px}
+#bkKnowledge .bk-query>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#bkProfile .bk-row-main b{white-space:normal} #bkProfile .bk-row-main small{white-space:nowrap}
+main.talk .center:has(#tPick:not([hidden])) .tray{display:none}  /* picking a call: the cards get the room */
+.bk-chip-lock{background:var(--coral-soft);color:var(--coral-ink);border:1px solid var(--coral-line)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px 20px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.label{font:600 11px var(--body);letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin-bottom:10px}
+.stack{display:flex;flex-direction:column;gap:16px;min-height:0;overflow-y:auto}
+
+.callbar{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.avatar{width:40px;height:40px;border-radius:50%;background:var(--raise);display:grid;place-items:center;font:600 16px var(--display);color:var(--act-ink);flex:none}
+.who{flex:1;min-width:0}
+.who b{display:block;font:600 16px var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who small{display:block;color:var(--mute);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.timer{font:500 14px var(--display);color:var(--act-ink);font-variant-numeric:tabular-nums}
+.level{width:46px;height:6px;border-radius:6px;background:var(--raise);overflow:hidden}
+.level i{display:block;height:100%;width:0;background:var(--act-ink);transition:width .08s}
+
+.transcript{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px}
+.turn{max-width:88%;animation:rise .2s}
+.turn.right{align-self:flex-end;text-align:right}
+.turn .spk{font-size:11px;color:var(--mute);margin-bottom:3px;letter-spacing:.04em}
+.turn.lulu .spk{color:var(--act-ink)} .spk .tone{color:var(--mute);letter-spacing:0;margin-left:4px}
+.bubble{display:inline-block;text-align:left;padding:9px 13px;border-radius:14px;background:var(--raise)}
+.turn.right .bubble{background:#e9f1ed}
+.turn.lulu .bubble{background:#fff;border:1px solid var(--line)}
+.turn.interim .bubble{opacity:.7}
+.m{font:600 11px var(--body);color:var(--ink);background:var(--act);border-radius:6px;padding:1px 6px;letter-spacing:.03em}
+.m.bad{background:var(--coral-soft);color:var(--coral-ink)}
+.flag{border-bottom:2px solid var(--coral)}
+.note{align-self:center;max-width:94%;font-size:12.5px;color:var(--mute);background:var(--raise);border:1px solid var(--line);border-radius:10px;padding:5px 10px;animation:rise .2s}
+.note b{color:var(--text);font-weight:500}
+.note .ok{color:var(--ok-ink)} .note .bad{color:var(--coral-ink)} .note .wait{color:var(--amber-ink)}
+
+
+.pick{overflow-y:auto;display:flex;flex-direction:column;gap:14px}
+.pick h2{font:700 22px var(--display)}
+.pick p{color:var(--mute)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.card{background:var(--raise);border:1px solid var(--line);border-radius:14px;padding:12px 14px;text-align:left;font-weight:400;display:flex;flex-direction:column;gap:6px}
+.card:hover{border-color:var(--act)}
+.card b{font:600 15px var(--display)}
+.card span{font-size:12.5px;color:var(--mute);line-height:1.4}
+:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+.tag{align-self:flex-start;font:600 10px var(--body);letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;border-radius:6px}
+.tag.scam{background:var(--coral-soft);color:var(--coral-ink)}
+.tag.legit{background:#e8eeeb;color:var(--mute)}
+.tag.free{background:var(--act-soft);color:var(--act-ink)}
+select{font:13px var(--body);background:var(--raise);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:5px 8px;max-width:280px}
+.line{background:var(--act-soft);border:1px solid #bfe9dd;border-radius:14px;padding:12px 14px;margin-bottom:12px}
+.line .top{display:flex;justify-content:space-between;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin-bottom:6px}
+.line q{display:block;font:500 18px/1.4 var(--display)}
+.line .nav{display:flex;gap:8px;align-items:center;margin-top:10px}
+.line .nav button{padding:6px 14px;font-size:13px}
+.line .watch{font-size:12.5px;color:var(--mute);margin-left:auto;text-align:right;max-width:60%}
+.warn{font-size:13px;color:var(--coral-ink);margin-bottom:8px}
+
+.state{display:flex;align-items:center;gap:12px}
+.dot{width:14px;height:14px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 5px var(--ok-soft);flex:none;transition:.3s}
+.state b{font:700 24px var(--display);transition:color .3s}
+.state.idle .dot{background:#b5c2bc;box-shadow:0 0 0 5px var(--raise)}
+.state.amber .dot{background:var(--amber);box-shadow:0 0 0 5px var(--amber-soft)} .state.amber b{color:var(--amber-ink)}
+.state.red .dot{background:var(--coral);box-shadow:0 0 0 5px var(--coral-soft)} .state.red b{color:var(--coral-ink)}
+.why{color:var(--mute);font-size:13.5px;margin-top:4px}
+.sec{margin-top:18px;padding-top:12px;border-top:1px solid var(--line);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);font-weight:600}
+.feed{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:5px;font-size:12.5px}
+.feed li{display:grid;grid-template-columns:34px 1fr;gap:6px;color:var(--text);animation:rise .25s}
+.feed li time{color:var(--mute);font-variant-numeric:tabular-nums}
+.feed li.back span{opacity:.55}
+.feed li .more{display:block;border:0;padding:0;color:var(--mute)}
+.feed li.none{display:block;color:var(--mute)}
+.feed li span{padding-left:9px;border-left:3px solid var(--line)}
+.feed li.bad span{border-color:var(--coral)} .feed li.check span{border-color:var(--amber)} .feed li.mask span{border-color:var(--act)}
+#arcBox>*{flex-shrink:0}  /* the panel scrolls; its parts never squash */
+.masked{display:flex;flex-wrap:wrap;gap:6px}
+.masked span{font-size:12px;color:var(--mute);background:var(--raise);border-radius:999px;padding:3px 10px}
+.masked span b{color:var(--act-ink);font-weight:600}
+.cloud{font:12.5px/1.5 var(--body);background:var(--raise);border:1px solid var(--line);border-radius:10px;padding:9px 11px;color:var(--text);white-space:pre-wrap;max-height:150px;overflow:auto}
+.cloud.empty{color:var(--mute)}
+.verdict{font-size:12px;margin-top:6px;color:var(--ok-ink)}
+.verdict.bad{color:var(--coral-ink)}
+details{font-size:13px;color:var(--mute)}
+details summary{cursor:pointer;list-style:none;color:var(--act-ink)}
+details summary::before{content:"▸ "} details[open] summary::before{content:"▾ "}
+.bar{display:grid;grid-template-columns:1fr 64px;gap:2px 8px;font-size:12px;align-items:center}
+.small{font-size:12px;color:var(--mute)}
+
+
+
+.modal{position:fixed;inset:0;background:rgba(17,33,26,.28);display:grid;place-items:center;z-index:10}
+.modal .box{background:#fff;color:var(--ink);border-radius:22px;padding:22px;width:360px;box-shadow:0 24px 70px rgba(17,33,26,.28);animation:rise .25s}
+.modal .kick{color:#0a6b45;font-weight:600;font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px}
+.modal h3{font:700 20px var(--display);margin-bottom:6px}
+.modal p{color:#40564b;font-size:14px;margin-bottom:14px}
+.modal .go{background:var(--ink);color:#fff;width:100%;padding:13px;border-radius:14px}
+.modal .soft{color:#40564b;width:100%;margin-top:4px}
+
+/* one meaning per colour: green verified, amber check, red stop, teal private. Confidence and progress stay grey. */
+.key .k-priv i{background:var(--act);border-radius:3px}
+#moreBtn{padding:6px 14px;font-size:13px} #moreBtn[aria-pressed=true]{background:var(--raise)}
+.hr{display:flex;align-items:center;gap:18px}
+
+/* the clean view: what happens on the call. Details (button, or D) shows every reading behind it */
+.clean .panel{padding:20px 22px}
+.clean .transcript{gap:16px;font-size:17px} .clean .bubble{padding:11px 16px} .clean .m{font-size:13px;padding:2px 7px}
+.clean .bk-badge,.clean .ckb{font-size:12px} .clean .note{font-size:13.5px;padding:6px 14px;border-radius:999px}
+.clean .ck{background:none;border-bottom-width:3px;border-radius:0}
+.clean .tok.bk-s-info::after,.clean .tok.bk-s-unknown::after,.clean .tok.m.bk-s-verified::after,.clean .tok.m.bk-s-known::after{display:none}
+.clean .state b{font-size:28px} .clean .why{font-size:15px;margin-top:8px} .clean .sec{margin-top:22px;padding-top:16px}
+.clean .bk-pf-head.bk-linked{background:none;box-shadow:none} .clean .transcript,.clean .rail>.bk-panel,.clean #arcBox{scrollbar-width:none}
+.clean .masked{margin-top:10px} .clean .masked span{font-size:13px;background:var(--act-soft);color:var(--act-ink)} .clean .masked .none{background:none;color:var(--mute);padding:0}
+/* customer: who, and the rows this call has touched */
+.clean #bkProfile{flex:none;padding:18px 20px} .clean #bkVerify{flex:1 1 0;padding:18px 20px}
+.clean .bk-profile>.bk-label,.clean .bk-pf-meta,.clean .bk-flags,.clean .bk-notes,.clean .bk-pf-sec h4,.clean .bk-pf-sec .bk-row:not(.bk-linked):not(.bk-keep),.clean .bk-pf-sec:not(:has(.bk-linked,.bk-keep)),
+.clean .bk-unlock,.clean .bk-query,.clean .bk-gated,.clean .bk-count,.clean .bk-doc-snip,.clean .bk-doc-sec,.clean .bk-score,.clean .bk-doc:nth-child(n+2),
+.clean .bk-read,.clean .bk-trend,.clean .bk-sug-why,.clean .bk-sug:nth-child(n+2){display:none}
+.clean .bk-pf-sec{border:0;padding:0!important} .clean #bkProfile .bk-profile{gap:6px}
+.clean .bk-check{font-size:14.5px} .clean #bkVerify .bk-check{padding:6px 0} .clean #bkVerify .bk-group{padding-top:12px;margin-top:8px} .clean #bkVerify .bk-group .bk-check{padding:5px 0}
+.clean .bk-check-main b{font-size:14.5px} .clean .bk-check-state{font-size:13px}
+/* under the call: one next step, one source */
+.clean .tray{flex:0 0 112px;grid-template-columns:3fr 2fr} .clean .tray>.bk-panel{padding:14px 18px;overflow:hidden}
+.clean .tray .bk-head{margin-bottom:6px;min-height:20px} .clean .tray .bk-topic{font-size:11px}
+.clean .bk-sugs{margin-top:0!important} .clean .bk-sug{background:none;border:0;padding:0 0 0 12px;border-left:3px solid var(--line);border-radius:0} .clean .bk-p-now{border-left-color:var(--amber)}
+.clean .bk-sug-p{display:none} .clean .bk-sug .bk-sug-t{font:500 16px/1.35 var(--display);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.clean .bk-doc{background:none;border:0;padding:0} .clean .bk-doc-h b{white-space:normal;font-size:14.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+
+@media (max-width:1400px){
+}
+@media (max-width:1150px){
+  body{overflow:auto} main{height:auto} main.watch,main.talk{grid-template-columns:1fr 1fr}
+  .center{grid-column:1/-1;min-height:640px} .tray{grid-template-columns:1fr}
+}
+@keyframes rise{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@keyframes pulse{50%{opacity:.3}}
+
+.demo{font:600 11px var(--body);color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:3px 9px;margin-left:10px;vertical-align:2px}
+main{grid-template-columns:300px minmax(0,1fr) 330px}
+.microw{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mute)}
+.center:has(#pick:not([hidden])) .tray{display:none}  /* picking a call: the cards get the room */
+.abilities{display:flex;flex-wrap:wrap;gap:5px 12px;font-size:13px;margin-top:8px}
+.abilities span::before{content:"✓ ";color:var(--ok-ink)}
+.abilities span.off{color:var(--mute);text-decoration:line-through}
+.abilities span.off::before{content:"✕ ";color:var(--coral-ink)}
+.clean .more,.clean .ckb em,.clean .ckd,.clean .bk-badge-mini,.clean .feed li.mask{display:none!important}
+#rail .bk-level{display:none}  /* the status panel says it */
+/* who is calling, then the scam check: two questions, two answers */
+.status .state{margin-top:2px} .status{overflow-y:auto;scrollbar-width:none}
+.status>*{flex-shrink:0}
+.state b{font-size:24px}
+.signs{list-style:none;margin:10px 0 0;display:flex;flex-direction:column;gap:6px;font-size:14px}
+.signs li{padding-left:10px;border-left:3px solid var(--amber)} .red+.why+.signs li{border-color:var(--coral)}
+.turn .pend{color:var(--mute)}
+/* how it ended */
+.end{align-self:center;width:min(460px,100%);border:1px solid var(--line);border-top:4px solid var(--ok);border-radius:16px;padding:18px 22px;margin:8px 0;animation:rise .3s}
+.end.warn{border-top-color:var(--amber)} .end.stop{border-top-color:var(--coral)}
+.end .label{margin-bottom:4px} .end h3{font:700 22px var(--display);margin-bottom:10px}
+.end ul{list-style:none;display:flex;flex-direction:column;gap:7px;font-size:15px} .end li{display:flex;gap:9px;align-items:baseline}
+.end li i{width:9px;height:9px;border-radius:50%;background:var(--ok);flex:none} .end li.warn i{background:var(--amber)}
+/* the customer's phone, beside the call: it never covers the conversation */
+.modal{inset:auto 24px 24px auto;background:none;display:block} .modal .box{border:1px solid var(--line);width:320px}
+@media (max-width:1400px){main{grid-template-columns:270px minmax(0,1fr) 300px;padding:12px 14px;gap:12px}}
+@media (max-width:1150px){main{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body class="clean">
+<header>
+  <div class="brand">Harborview Bank<span class="demo">Demo data</span></div>
+  <div class="tabs"><button id="tabWatch" class="on">Sample calls</button><button id="tabTalk">Talk to Lulu</button></div>
+  <div class="hr"><div class="key" aria-label="What the colours mean"><span><i></i>Matches</span><span class="k-warn"><i></i>Check</span><span class="k-stop"><i></i>Wrong</span><span class="k-priv"><i></i>Masked</span></div><button class="ghost" id="moreBtn" aria-pressed="false" title="The readings behind the screen (D)">Details</button></div>
+</header>
+
+<main id="main">
+  <div class="rail" id="rail" aria-label="Customer"></div>
+  <div class="center">
+  <section class="panel">
+    <div class="pick" id="pick">
+      <div data-view="watch"><h2>Pick a call</h2>
+      <p>Two recorded voices. Everything else on this screen happens live.</p></div>
+      <div class="cards" id="bankCards" data-view="watch"></div>
+      <div data-view="talk" hidden><h2>Talk to Lulu, the bank’s voice agent</h2>
+      <p>Read a caller’s lines aloud, or say your own.</p></div>
+      <div class="cards" id="cards" data-view="talk" hidden></div>
+      <div class="microw" data-view="talk" hidden>Microphone <select id="micSel"><option value="">Default</option></select></div>
+      <div class="warn" id="pickWarn" hidden></div>
+    </div>
+    <div id="call" hidden style="display:flex;flex-direction:column;min-height:0;flex:1">
+      <div class="callbar">
+        <div class="avatar" id="face">?</div>
+        <div class="who"><b id="tWho"></b><small id="tStatus">Connecting…</small></div>
+        <div class="level" id="levelBox"><i id="tLevel"></i></div>
+        <div class="timer" id="tTimer">0:00</div>
+        <button class="ghost" id="viewBtn" aria-pressed="false" title="Show the words as the AI model receives them" style="padding:6px 14px;font-size:13px">AI model’s view</button>
+        <button class="ghost" id="againBtn" hidden style="padding:6px 14px;font-size:13px">↺ Play again</button>
+        <button class="danger" id="hangBtn">Hang up</button>
+      </div>
+      <div class="warn" id="callWarn" hidden></div>
+      <div class="line" id="tLine" hidden>
+        <div class="top"><span id="tLineTitle"></span><span id="tLineN"></span></div>
+        <q id="tLineText"></q>
+        <div class="nav"><button class="ghost" id="prevBtn">‹</button><button class="primary" id="nextBtn">Next line ›</button><span class="watch" id="tLineWatch"></span></div>
+      </div>
+      <div class="transcript" id="tText"></div>
+    </div>
+  </section>
+  <div class="tray" id="tray"></div>
+  </div>
+
+  <section class="panel status" aria-label="Call status">
+    <div class="label">Caller</div>
+    <div aria-live="polite" aria-atomic="true">
+      <div class="state idle" id="who"><span class="dot" aria-hidden="true"></span><b></b></div><div class="why"></div>
+    </div>
+    <div class="sec" style="margin-bottom:10px">Is the caller being scammed?</div>
+    <div aria-live="polite" aria-atomic="true">
+      <div class="state idle" id="scam"><span class="dot" aria-hidden="true"></span><b></b></div><div class="why"></div>
+      <ul class="signs" id="signs"></ul>
+    </div>
+    <div class="sec">Masked from the AI model</div>
+    <div class="masked" id="masked"><span class="none">Nothing yet</span></div>
+    <div class="sec">Activity</div>
+    <ol class="feed" id="feed" aria-live="polite"><li class="none">Nothing yet.</li></ol>
+    <div class="more">
+      <div class="sec">Lulu may</div>
+      <div class="abilities" id="abilities"></div>
+      <div class="sec">Last text the AI model received</div>
+      <div class="cloud empty" id="cloud" style="margin-top:8px">Nothing yet.</div>
+      <div class="sec">Speed</div>
+      <div class="small" id="speed" style="margin-top:6px">Measured during the call.</div>
+      <div class="sec">Learned scam model</div>
+      <div class="small" id="learned" style="margin-top:6px">Waiting for the first word.</div>
+    </div>
+  </section>
+</main>
+
+<div class="modal" id="approve" role="dialog" aria-labelledby="approveQ" aria-describedby="approveNote" hidden>
+  <div class="box">
+    <div class="kick">On the customer’s phone</div>
+    <h3 id="approveQ"></h3>
+    <p id="approveNote">Lulu can’t approve this. Tap here as the customer.</p>
+    <button class="go" id="approveYes">Approve</button>
+    <button class="soft" id="approveNo">Decline</button>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+
+const ABILITIES = {get_account_summary: "check the balance", get_recent_transactions: "look up transactions", list_payees: "list payees",
+  get_policy_info: "explain fees and limits", search_help: "search help articles", freeze_card: "freeze the card", open_dispute: "open a dispute",
+  report_scam: "report a scam", schedule_callback: "book a callback", transfer_to_human: "hand over to a specialist",
+  prepare_transfer: "set up a payment", update_contact: "change contact details", unfreeze_card: "unfreeze the card"};
+const DID = {get_account_summary: "Balance checked", get_recent_transactions: "Transactions looked up", list_payees: "Payees looked up",
+  get_policy_info: "Fees and limits looked up", search_help: "Help articles searched", freeze_card: "Card frozen", open_dispute: "Dispute opened",
+  report_scam: "Scam reported", schedule_callback: "Callback booked", transfer_to_human: "Handed to a specialist",
+  prepare_transfer: "Payment set up", update_contact: "Contact change set up", unfreeze_card: "Card unfreeze set up"};
+const CLAIMED = {prepare_transfer: "the payment was ready", freeze_card: "the card was frozen", report_scam: "the scam was reported",
+  schedule_callback: "a callback was booked", update_contact: "the contact details were changed", open_dispute: "a dispute was opened"};
+const MASK_NAMES = {NAME: "Name", CARD: "Card", CODE: "Code", PHONE: "Phone", EMAIL: "Email", ADDRESS: "Address", GOV_ID: "ID number",
+  ACCOUNT: "Account", PROFANITY: "Profanity", TOXICITY: "Abuse", CONTACT: "Contact", DOB: "Birth date"};
+const TONES = {clear: "slow and clear", gentle: "gentle voice"};
+const VIRTUAL_MIC = /blackhole|loopback|soundflower|teams audio|zoom ?audio|vb-?cable|virtual|aggregate|multi-output/i;
+
+let view = "watch", CALLS = [], BANK = [], ws = null, sid = null, liveOk = false, stale = null, needsId = [];
+let demo = null, live = null;  // the sample call playing, or the microphone call
+let openEl = null, openSeg = null, luluEl = null, luluWords = [], tone = null, masks = [];
+let id = {level: "none", factors: [], mismatches: 0}, guard = {route: "normal", signs: [], off: []}, account = {}, heard = false, pending = null;
+let audioCtx = null, playAt = 0, sources = [], rafId = 0, t0 = 0, micLevel = 0, zeroSince = 0, heardMic = false, script = null, lineIdx = 0;
+let clip = null, clips = {}; window.muteCalls = false;
+
+// the bank's panels (bank.js): customer, identity, live assist, documents
+const BANK_MSGS = new Set(["profile", "entities", "verify", "verify_live", "assist", "rag"]);
+let B = null, panels = {}, lastProfile = null;
+const bankReady = import("/static/app/bank.js").then(mod => {
+  B = mod; panels = mod.mountBankPanels(document.createElement("div"));
+  $("rail").append(panels.profile, panels.verify); $("tray").append(panels.assist, panels.knowledge);
+  fetch("/profile").then(r => r.json()).then(p => { if (!lastProfile) paintProfile(p); }).catch(() => {});
+  resetBank();
+});
+function paintProfile(m) { lastProfile = m; B.renderProfile(panels.profile, m); B.setIdentityDetails(panels.verify, m.details); paintAccount(); }
+function onBank(m) {
+  if (m.type === "profile") { paintProfile(m); return; }
+  if (m.type === "verify") {
+    const was = Object.fromEntries((id.factors || []).map(f => [f.id, f.state]));
+    for (const f of m.factors || []) if (f.state !== was[f.id] && ["matched", "mismatch"].includes(f.state))
+      feed(`${f.label}: ${f.state === "matched" ? "matched" : "doesn’t match"}`, f.state === "matched" ? "" : "bad");
+    id = m; paintStatus();
+  }
+  B.applyBankMessage(m, {panels, transcript: $("tText")});
+  if (m.type === "entities") revealLinked();
+}
+function revealLinked() {  // a row the call just named scrolls into the profile's view
+  const pf = panels.profile;
+  for (const row of pf.querySelectorAll(".bk-linked:not([data-seen])")) {
+    row.dataset.seen = "1";
+    const d = row.getBoundingClientRect().top - pf.getBoundingClientRect().top;
+    if (d < 0 || d + row.offsetHeight > pf.clientHeight) pf.scrollTop += d - 48;
+  }
+}
+function resetBank() {
+  if (!B) return;
+  B.clearEntities($("tText")); B.renderVerify(panels.verify, {level: "none", factors: []});
+  B.renderAssist(panels.assist, {suggestions: []}); B.renderKnowledge(panels.knowledge, {hits: []});
+  if (lastProfile) paintProfile(lastProfile);  // drops the last call's highlighted rows
+  panels.profile.scrollTop = 0;
+}
+
+fetch("/bank-calls").then(r => r.json()).then(d => { BANK = d.calls; renderBankCards(); });
+fetch("/calls").then(r => r.json()).then(d => { CALLS = d.calls; renderCards(); });
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onmessage = e => handle(JSON.parse(e.data));
+  ws.onclose = () => setTimeout(connect, 800);
+}
+connect();
+const send = m => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
+// after a start or an end, messages still in flight belong to the old call: dropped until the server answers
+const ACK = {start: ["profile", "call_started", "call_waiting", "call_failed"], reset: ["reset_done"], end: ["call_ended"]};
+function sendFresh(kind, m) { stale = kind; send(m); }
+
+function setDetails(on) {
+  document.body.classList.toggle("clean", !on); $("moreBtn").setAttribute("aria-pressed", on); localStorage.setItem("details", on ? "1" : "");
+}
+$("moreBtn").onclick = () => setDetails(document.body.classList.contains("clean"));
+document.addEventListener("keydown", e => { if (e.key.toLowerCase() === "d" && !e.metaKey && !e.ctrlKey && !e.altKey && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) $("moreBtn").click(); });
+setDetails(!!localStorage.getItem("details"));
+$("viewBtn").onclick = () => {  // the names on file, or the masks the language model gets
+  const on = $("viewBtn").getAttribute("aria-pressed") !== "true";
+  $("viewBtn").setAttribute("aria-pressed", on); $("viewBtn").textContent = on ? "Bank’s view" : "AI model’s view";
+  B?.setTranscriptView($("tText"), on ? "cloud" : "agent");
+};
+
+function handle(m) {
+  if (m.type === "hello") stale = null;
+  if (stale) { if (!ACK[stale].includes(m.type)) return; stale = null; }
+  if (BANK_MSGS.has(m.type)) { bankReady.then(() => onBank(m)); return; }
+  switch (m.type) {
+    case "hello": sid = m.sid; liveOk = m.live; needsId = m.needs_id; paintStatus(); renderBankCards(); renderCards(); break;
+    case "call_started": t0 = performance.now(); tick(); heard = true; paintStatus(); status(demo ? "On the line" : "Lulu is saying hello"); break;
+    case "call_ended": if (live) stopLive(false); break;
+    case "call_waiting": status("Waiting for a free line…"); break;
+    case "call_failed": cancelAnimationFrame(rafId); status("Call stopped"); warn("Speech recognition isn’t available right now. Please play it again."); break;
+    case "play": playClip(m.src); break;
+    case "tags": onTags(m); break;
+    case "guard": onGuard(m); break;
+    case "adapter": onAdapter(m); break;
+    case "voice_tone": tone = m; break;
+    case "live_agent_partial": onLulu(m.text, false); break;
+    case "live_agent_text": onLulu(m.text, true); break;
+    case "live_agent_interrupted": luluEl = null; break;
+    case "live_stats": onStats(m); break;
+    case "speed": $("speed").textContent = `Arc reads a word in ${m.arc_ms} ms. The AI model decided in ${m.model_s} s.`; break;
+    case "reply_check": onReplyCheck(m); break;
+    case "agent_action": onAction(m); break;
+    case "approval": onApproval(m); break;
+    case "approval_result": onApprovalResult(m); break;
+    case "outcome": onOutcome(m); break;
+  }
+}
+
+// the caller's words, as they are recognised
+function onTags(m) {
+  const box = $("tText");
+  if (!openEl) {  // one bubble per turn: a sentence joins the bubble above when the same person is still talking
+    const last = box.lastElementChild;
+    if (last?.dataset.spk === "user") openEl = last;
+    else {
+      openEl = document.createElement("div"); openEl.dataset.spk = "user"; openEl.className = "turn right";
+      openEl.innerHTML = `<div class="spk">CALLER</div><div class="bubble"></div>`;
+      box.appendChild(openEl);
+    }
+    luluEl = null; openEl.classList.add("interim");
+    const bubble = openEl.querySelector(".bubble"); openSeg = document.createElement("span");
+    if (bubble.childNodes.length) bubble.append(" "); bubble.append(openSeg);
+  }
+  openSeg.innerHTML = m.tokens.map(tokenHtml).join(" ");
+  if (m.final) {
+    openEl.classList.remove("interim"); openEl = null;
+    const now = m.tokens.filter(t => t.action === "mask").map(t => (t.text.match(/\[([A-Z]+(?:_ID)?)/) || [])[1]);
+    masks.push(...now); paintMasks();
+    if (now.length) feed(`Masked: ${[...new Set(now.map(k => (MASK_NAMES[k] || k || "a detail").toLowerCase()))].join(", ")}`, "mask");
+    const text = m.tokens.map(t => t.text).join(" ");
+    $("cloud").classList.remove("empty"); $("cloud").innerHTML = esc(text).replace(/\[[A-Z_0-9]+\]/g, s => `<span class="m">${s}</span>`);
+    if (live) { status("Lulu is thinking"); followScript(text); }
+  } else if (live) status("Listening");
+  box.scrollTop = 1e9;
+}
+// every word carries its Arc stream position, so bank.js can badge what it links to
+function tokenHtml(t) {
+  const at = t.start != null ? ` data-s="${t.start}" data-e="${t.end ?? t.start + 1}"` : "";
+  if (t.action === "mask") return `<span class="tok m ${t.family === "profanity" || t.family === "toxicity" ? "bad" : ""}"${at} title="Masked as it was spoken">${esc(t.text)}</span>`;
+  return `<span class="tok"${at}>${esc(t.text)}</span>`;
+}
+
+// Lulu's words. On a sample call they come from recognition: a guess is grey until it is final
+function onLulu(text, final) {
+  if (!luluEl) {
+    luluEl = document.createElement("div"); luluEl.className = "turn lulu"; luluEl.dataset.spk = "agent";
+    const t = tone && TONES[tone.tone];
+    luluEl.innerHTML = `<div class="spk">LULU${t ? ` <span class="tone" title="${esc(tone.why)}">${t}</span>` : ""}</div><div class="bubble"></div>`; $("tText").insertBefore(luluEl, openEl);
+  }
+  const b = luluEl.querySelector(".bubble"); b.querySelector(".pend")?.remove();
+  if (!final) b.insertAdjacentHTML("beforeend", `<span class="pend">${b.childNodes.length ? " " : ""}${esc(text)}</span>`);
+  else for (const w of text.split(/\s+/).filter(Boolean)) {  // every word keeps its place, so a check can find it
+    const el = document.createElement("span"); el.textContent = w;
+    if (b.childNodes.length) b.append(" "); b.append(el); luluWords.push(el);
+  }
+  if (live) status("Lulu is speaking");
+  $("tText").scrollTop = 1e9;
+}
+// each claim she makes, compared with what her tools returned
+const CHECK = {ok: ["✓", "Matches"], warn: ["!", "Check"], stop: ["✕", "Wrong"]};
+function onReplyCheck(m) {
+  for (const i of m.items) {
+    const els = luluWords.slice(i.start, i.end).filter(Boolean); if (!els.length || !CHECK[i.state]) continue;
+    const says = `${CHECK[i.state][1]}: ${i.detail}`;
+    els.forEach(e => { e.className = `ck ck-${i.state}`; e.title = says; });
+    els[els.length - 1].insertAdjacentHTML("afterend", `<span class="ckb ck-${i.state}" title="${esc(says)}"><span aria-hidden="true">${CHECK[i.state][0]}</span><span>${esc(i.label)}</span></span>`);
+    if (i.state !== "ok") feed(`Lulu said “${els.map(e => e.textContent).join(" ").replace(/[.,?!]+$/, "")}”. ${i.detail}`, i.state === "stop" ? "bad" : "check");
+  }
+  $("tText").scrollTop = 1e9;
+}
+
+// two answers: who is calling, and is a scam going on
+function paint(el, word, why, cls) { el.className = `state ${cls}`; el.querySelector("b").textContent = word; el.nextElementSibling.textContent = why; }
+function paintStatus() {
+  const other = id.level !== "verified" && id.level !== "failed" && (id.factors || []).some(f => f.mentioned);
+  const [w, y, c] = !heard ? ["No call yet", "Pick one to start.", "idle"]
+    : id.level === "failed" ? ["Not verified", "Two details don’t match. The account stays locked.", "red"]
+    : id.level === "verified" ? ["Verified", "Name and a second detail match the record.", ""]
+    : other ? ["Not the account holder", "Right details, but about someone else.", "amber"]
+    : id.mismatches ? ["One detail wrong", "It doesn’t match the record. One more and the check fails.", "amber"]
+    : id.level === "partial" ? ["Checking", "One detail matches. Another is needed.", "idle"]
+    : ["Not verified yet", "Lulu asks before opening the account.", "idle"];
+  paint($("who"), w, y, c);
+  const r = guard.route;
+  const [sw, sy, sc] = r === "care" ? ["Care first", "Lulu offers a person and the 988 line.", "amber"]
+    : account.locked ? ["Scam reported", "Transfers are locked for 24 hours.", "red"]
+    : r === "protect" ? ["Likely scam", "Someone is targeting this caller. Payments are off.", "red"]
+    : r === "restrict" ? ["Possible scam", "Payments are off while Lulu finds out more.", "amber"]
+    : !heard ? ["Not started", "", "idle"] : ["No signs so far", "Nothing they described points to one.", "idle"];
+  paint($("scam"), sw, sy, sc);
+  $("signs").innerHTML = (r === "restrict" || r === "protect" || account.locked ? guard.signs : []).map(s => `<li>${esc(cap(s))}</li>`).join("");
+  const off = new Set([...guard.off, ...(id.level === "verified" ? [] : needsId)]);
+  $("abilities").innerHTML = Object.entries(ABILITIES).map(([k, t]) => `<span class="${off.has(k) ? "off" : ""}">${t}</span>`).join("");
+}
+function onGuard(m) {
+  const was = guard.route; guard = {route: m.route, signs: m.signs || [], off: m.off || []};
+  if (m.route !== was) feed({normal: "Back to normal", restrict: "Payments turned off: possible scam", protect: "Payments turned off: likely scam", care: "Care first: a person is offered"}[m.route] || m.route, m.route === "normal" ? "" : "bad");
+  paintStatus();
+}
+function onAdapter(m) { $("learned").textContent = `${Number(m.out?.scam || 0).toFixed(2)} so far. It only adds weight once the caller describes a scam.`; }
+function paintMasks() {
+  const count = {}; for (const kind of masks) { const k = MASK_NAMES[kind] || kind || "Other"; count[k] = (count[k] || 0) + 1; }
+  $("masked").innerHTML = Object.keys(count).length ? Object.entries(count).map(([k, n]) => `<span>${esc(k)}${n > 1 ? ` <b>×${n}</b>` : ""}</span>`).join("") : `<span class="none">Nothing yet</span>`;
+}
+function feed(text, cls = "") {
+  const box = $("feed"); box.querySelector(".none")?.remove();
+  const li = document.createElement("li"); li.className = cls; li.innerHTML = `<time>${esc($("tTimer").textContent)}</time><span>${esc(text)}</span>`;
+  box.prepend(li); while (box.children.length > 40) box.lastChild.remove();
+}
+
+function paintAccount() {  // what changes on the account shows on the customer's record
+  const pf = panels.profile; if (!pf?.querySelector(".bk-profile")) return;
+  const bal = pf.querySelector('[data-field^="accounts[0]"] .bk-num');
+  if (bal && account.balance != null) bal.textContent = `$${Number(account.balance).toLocaleString("en-US", {minimumFractionDigits: 2})} USDC`;
+  const pill = pf.querySelector('[data-field^="cards[0]"] .bk-pill'), frozen = account.card_status === "frozen";
+  if (pill) { pill.className = `bk-pill bk-pill-${frozen ? "frozen" : "active"}`; pill.textContent = frozen ? "Frozen" : "Active"; }
+  pf.querySelector(".bk-chip-lock")?.remove();
+  if (account.locked) pf.querySelector(".bk-pf-head").insertAdjacentHTML("afterend", `<p class="bk-chip bk-chip-lock">Transfers locked for 24 hours</p>`);
+}
+function onAction(m) {
+  if (m.tool === "integrity") {
+    const said = (m.claimed || []).map(t => CLAIMED[t] || "it was done").join(" and ");
+    note(`Lulu said ${esc(said)}, but it wasn’t · <span class="bad">caught</span>`); feed(`Caught: Lulu said ${said}, but it wasn’t`, "bad"); return;
+  }
+  const no = ["refused", "error"].includes(m.status), wait = m.status === "awaiting_approval_in_app";
+  const text = no ? `Not allowed: ${ABILITIES[m.tool] || m.tool}` : DID[m.tool] || m.tool;
+  note(`${esc(text)}${wait ? ` · <span class="wait">customer approves in the app</span>` : no ? ` · <span class="bad">blocked</span>` : ` · <span class="ok">done</span>`}`);
+  feed(text, no ? "bad" : "");
+  if (m.account) { account = {...account, ...m.account}; paintAccount(); paintStatus(); }
+}
+function onApproval(m) {
+  pending = m.id;
+  $("approveQ").textContent = m.kind === "transfer" ? `Send $${Number(m.amount).toLocaleString()} to your ${m.payee_label}?`
+    : m.kind === "contact" ? `Change your ${m.field} to the one you just gave?` : "Unfreeze your card?";
+  $("approve").hidden = false;
+}
+$("approveYes").onclick = () => { send({type: "approval", id: pending, approve: true}); $("approve").hidden = true; };
+$("approveNo").onclick = () => { send({type: "approval", id: pending, approve: false}); $("approve").hidden = true; };
+function onApprovalResult(m) {
+  $("approve").hidden = true;
+  const [text, cls] = {done: ["Approved on the customer’s phone", "ok"], declined: ["Declined on the customer’s phone", "bad"], paused: ["Payment stopped: the caller described a scam", "bad"]}[m.status] || ["This approval has expired", "bad"];
+  note(`<span class="${cls}">${text}</span>`); feed(text, cls === "bad" ? "bad" : "");
+  if (m.account) { account = {...account, ...m.account}; paintAccount(); }
+}
+function note(html) {
+  const el = document.createElement("div"); el.className = "note"; el.innerHTML = html;
+  const box = $("tText"); box.insertBefore(el, openEl || box.querySelector(".end")); box.scrollTop = 1e9;
+}
+function onOutcome(m) {  // read from what happened, when the call ends and after a late approval
+  const old = $("tText").querySelector(".end"); if (m.update && !old) return;
+  const el = document.createElement("div"); el.className = `end ${m.state}`;
+  el.innerHTML = `<div class="label">Call ended</div><h3>${esc(m.who)}</h3><ul>${m.items.map(i => `<li class="${i.state}"><i></i>${esc(i.text)}</li>`).join("")}</ul>`;
+  old ? old.replaceWith(el) : $("tText").append(el);
+  $("tText").scrollTop = 1e9; cancelAnimationFrame(rafId); status("Call ended");
+}
+
+// the screen
+function show(v) {
+  if (demo) leaveCall();
+  if (live) stopLive(true);
+  view = v;
+  document.querySelectorAll("[data-view]").forEach(el => el.hidden = el.dataset.view !== v);
+  $("tabWatch").classList.toggle("on", v === "watch"); $("tabTalk").classList.toggle("on", v === "talk");
+  $("pick").hidden = false; $("call").hidden = true; reset();
+}
+$("tabWatch").onclick = () => show("watch");
+$("tabTalk").onclick = () => show("talk");
+function reset() {
+  id = {level: "none", factors: [], mismatches: 0}; guard = {route: "normal", signs: [], off: []}; heard = false; masks = []; luluWords = []; tone = null;
+  account = {balance: 40250, card_status: "active", locked: false}; openEl = luluEl = null; pending = null;
+  $("tText").innerHTML = ""; $("approve").hidden = true; $("tTimer").textContent = "0:00"; warn(""); cancelAnimationFrame(rafId);
+  $("feed").innerHTML = `<li class="none">Nothing yet.</li>`; $("cloud").className = "cloud empty"; $("cloud").textContent = "Nothing yet.";
+  $("speed").textContent = "Measured during the call."; $("learned").textContent = "Waiting for the first word.";
+  paintMasks(); paintStatus(); resetBank();
+}
+function openCall(who, face) { $("pick").hidden = true; $("call").hidden = false; $("tWho").textContent = who; $("face").textContent = face; }
+function status(t) { $("tStatus").textContent = t; }
+function warn(t) { $("callWarn").hidden = !t; $("callWarn").textContent = t || ""; }
+function tick() {
+  $("tTimer").textContent = clock((performance.now() - t0) / 1000);
+  if (live) $("tLevel").style.width = `${Math.min(100, micLevel * 1200)}%`;
+  rafId = requestAnimationFrame(tick);
+}
+
+// SAMPLE CALLS: the server feeds both voices to the models, and tells the page when to play each line
+function renderBankCards() {
+  $("bankCards").innerHTML = BANK.map(c => `<button class="card" data-id="${c.id}"><span class="tag ${c.kind}">${c.kind === "scam" ? "Fraud" : "Everyday"}</span><b>${esc(c.title)}</b><span>${esc(c.watch)}</span></button>`).join("");
+  $("bankCards").querySelectorAll(".card").forEach(b => { b.disabled = !liveOk; b.onclick = () => playBank(BANK.find(c => c.id === b.dataset.id)); });
+  $("pickWarn").hidden = liveOk || !sid; $("pickWarn").textContent = "Calls need the speech and AI model keys on the server. See the README.";
+}
+function playBank(call) {
+  reset(); demo = call; openCall(call.title, "?");
+  clips = Object.fromEntries(call.clips.map(src => { const a = new Audio(src); a.preload = "auto"; return [src, a]; }));
+  $("againBtn").hidden = false; $("levelBox").hidden = true; $("tLine").hidden = true; $("hangBtn").textContent = "Close"; $("hangBtn").className = "ghost";
+  status("Connecting…"); sendFresh("start", {type: "start_call", call: call.id});
+}
+function playClip(src) { if (!demo) return; clip?.pause(); clip = clips[src]; if (clip) { clip.muted = window.muteCalls; clip.currentTime = 0; clip.play().catch(() => {}); } }
+function leaveCall() { demo = null; clip?.pause(); sendFresh("end", {type: "end_call"}); }
+$("againBtn").onclick = () => { const call = demo; clip?.pause(); playBank(call); };
+$("hangBtn").onclick = () => demo || !live ? show(view) : stopLive(false);
+
+// TALK: your microphone
+function renderCards() {
+  $("cards").innerHTML = `<button class="card" data-i="-1"><span class="tag free">Your own</span><b>Just talk</b><span>Ask about a balance, a charge or a lost card.</span></button>` +
+    CALLS.map((c, i) => `<button class="card" data-i="${i}"><span class="tag ${c.kind}">${c.kind === "scam" ? "Fraud" : "Everyday"}</span><b>${esc(c.title)}</b><span>${c.lines.length} lines · ${esc(c.watch)}</span></button>`).join("");
+  $("cards").querySelectorAll(".card").forEach(b => { b.disabled = !liveOk; b.onclick = () => startLive(+b.dataset.i); });
+}
+function renderLine() {
+  $("tLine").hidden = !script; if (!script) return;
+  $("tLineTitle").textContent = script.title;
+  $("tLineN").textContent = lineIdx < script.lines.length ? `Line ${lineIdx + 1} of ${script.lines.length}` : "Done";
+  $("tLineText").textContent = lineIdx < script.lines.length ? script.lines[lineIdx] : "That’s the whole call. Hang up, or keep talking.";
+  $("tLineWatch").textContent = script.watch;
+}
+const wordsOf = t => (t.toLowerCase().match(/[a-z']+/g) || []);
+function followScript(said) {  // a line read out (most of its words heard) moves the card to the next one
+  if (!script || lineIdx >= script.lines.length) return;
+  const want = wordsOf(script.lines[lineIdx]), got = new Set(wordsOf(said));
+  if (want.length && want.filter(w => got.has(w)).length / want.length >= 0.6) { lineIdx++; renderLine(); }
+}
+$("nextBtn").onclick = () => { if (script && lineIdx < script.lines.length) { lineIdx++; renderLine(); } };
+$("prevBtn").onclick = () => { if (script && lineIdx > 0) { lineIdx--; renderLine(); } };
+
+const MIC_WORKLET = `class Mic extends AudioWorkletProcessor {
+  constructor() { super(); this.r = sampleRate / 16000; this.acc = 0; this.sum = 0; this.cnt = 0; this.buf = new Int16Array(320); this.n = 0; }
+  process(inputs) {
+    const ch = inputs[0][0]; if (!ch) return true;
+    for (let i = 0; i < ch.length; i++) {
+      this.sum += ch[i]; this.cnt++; this.acc += 1;
+      if (this.acc >= this.r) {
+        this.acc -= this.r; const v = Math.max(-1, Math.min(1, this.sum / this.cnt)); this.sum = 0; this.cnt = 0;
+        this.buf[this.n++] = v * 32767;
+        if (this.n === 320) { let e = 0; for (let k = 0; k < 320; k++) e += (this.buf[k] / 32768) ** 2;
+          this.port.postMessage({pcm: this.buf.buffer.slice(0), level: Math.sqrt(e / 320)}); this.n = 0; }
+      }
+    }
+    return true;
+  }
+}
+registerProcessor("mic", Mic);`;
+
+async function startLive(i) {
+  reset(); script = i >= 0 ? CALLS[i] : null; lineIdx = 0; sendFresh("reset", {type: "reset"});
+  audioCtx ||= new AudioContext(); await audioCtx.resume();
+  let stream;
+  try { stream = await openMic($("micSel").value || localStorage.getItem("micId")); }
+  catch (e) { $("pickWarn").hidden = false; $("pickWarn").textContent = "The microphone is blocked. Allow it for this page, then pick a call again."; return; }
+  window.__mic ||= audioCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([MIC_WORKLET], {type: "text/javascript"})));
+  await window.__mic;
+  const src = audioCtx.createMediaStreamSource(stream), mic = new AudioWorkletNode(audioCtx, "mic"), mute = audioCtx.createGain();
+  mute.gain.value = 0; src.connect(mic).connect(mute).connect(audioCtx.destination);
+  const sock = new WebSocket(`ws://${location.host}/live/${sid}`); sock.binaryType = "arraybuffer";
+  live = {sock, stream, mic, src}; zeroSince = 0; heardMic = false;
+  mic.port.onmessage = e => {
+    micLevel = e.data.level; if (sock.readyState === 1) sock.send(e.data.pcm);
+    if (micLevel === 0) zeroSince ||= performance.now(); else if (zeroSince) { zeroSince = 0; warn(""); }
+    if (zeroSince && performance.now() - zeroSince > 3000) warn(`“${micName()}” is sending silence. Pick another microphone.`);
+  };
+  sock.onmessage = e => { if (typeof e.data === "string") { if (JSON.parse(e.data).type === "interrupt") stopPlayback(); return; } playInt16(new Int16Array(e.data), 16000); };
+  sock.onclose = e => { if (live) { stopLive(false); warn(e.code === 4004 ? "The server can’t take a live call. Are its keys set?" : `The call dropped (${e.code}).`); } };
+  openCall("Lulu · voice agent", "L"); $("againBtn").hidden = true; $("levelBox").hidden = false; $("hangBtn").textContent = "Hang up"; $("hangBtn").className = "danger";
+  status(`Connecting · “${micName()}”`); renderLine(); fillMics(stream);
+}
+function stopLive(leave) {  // hanging up keeps the call on screen, with how it ended
+  const l = live; live = null; if (!l) return;
+  try { l.sock.close(); } catch (e) {}
+  l.stream.getTracks().forEach(t => t.stop()); l.src.disconnect(); l.mic.disconnect(); stopPlayback(); cancelAnimationFrame(rafId);
+  if (!leave) { status("Call ended"); $("tLine").hidden = true; $("hangBtn").textContent = "Close"; $("hangBtn").className = "ghost"; }
+}
+// warn only when the mic has never been heard: a pause between sentences is not a broken mic
+function onStats(m) {
+  if (m.peak_db >= -55) { if (!heardMic) warn(""); heardMic = true; }
+  else if (!heardMic && m.audio_s > 6) warn(`The server hears silence from “${micName()}”. Pick another microphone.`);
+}
+function micName() { return live?.stream.getAudioTracks()[0]?.label || "this microphone"; }
+async function openMic(id) {
+  const c = {echoCancellation: true, noiseSuppression: true, autoGainControl: true};
+  let s = await navigator.mediaDevices.getUserMedia({audio: id ? {...c, deviceId: {exact: id}} : c}).catch(() => navigator.mediaDevices.getUserMedia({audio: c}));
+  if (!id && VIRTUAL_MIC.test(s.getAudioTracks()[0]?.label || "")) {
+    const real = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === "audioinput" && !["default", "communications"].includes(d.deviceId) && d.label && !VIRTUAL_MIC.test(d.label));
+    if (real) { s.getTracks().forEach(t => t.stop()); s = await navigator.mediaDevices.getUserMedia({audio: {...c, deviceId: {exact: real.deviceId}}}); }
+  }
+  return s;
+}
+async function fillMics(stream) {
+  const cur = stream?.getAudioTracks()[0]?.getSettings().deviceId || localStorage.getItem("micId");
+  const ins = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "audioinput" && d.label);
+  if (ins.length) $("micSel").innerHTML = ins.map(d => `<option value="${esc(d.deviceId)}"${d.deviceId === cur ? " selected" : ""}>${esc(d.label)}${VIRTUAL_MIC.test(d.label) ? " (virtual)" : ""}</option>`).join("");
+}
+$("micSel").onchange = () => localStorage.setItem("micId", $("micSel").value);
+fillMics();
+
+// audio out
+function playInt16(pcm, rate) {
+  audioCtx ||= new AudioContext();
+  const buf = audioCtx.createBuffer(1, pcm.length, rate), ch = buf.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+  const s = audioCtx.createBufferSource(); s.buffer = buf; s.connect(audioCtx.destination);
+  playAt = Math.max(playAt, audioCtx.currentTime + 0.05); s.start(playAt); playAt += buf.duration;
+  sources.push(s); s.onended = () => { sources = sources.filter(x => x !== s); };
+}
+function stopPlayback() { sources.forEach(s => { try { s.stop(); } catch (e) {} }); sources = []; playAt = 0; }
+
+show("watch");
+</script>
+</body>
+</html>

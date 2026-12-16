@@ -1,0 +1,143 @@
+{
+  "bank": {
+    "name": "Harborview Bank",
+    "fictional": true,
+    "phone": "1-800-555-0199",
+    "app": "Harborview Wallet",
+    "currency": "USDC"
+  },
+  "customer": {
+    "id": "C-20418",
+    "name": "Maria Lopez",
+    "aliases": [
+      "Maria",
+      "Ms. Lopez",
+      "Lopez"
+    ],
+    "dob": "1961-03-14",
+    "phone": "(415) 555-0142",
+    "email": "m.lopez@example.com",
+    "address": "88 Alder Street, San Mateo, CA",
+    "zip": "94401",
+    "member_since": "2009",
+    "segment": "Retail · Premier",
+    "language": "English",
+    "preferred_name": "Maria",
+    "risk_flags": [
+      "Age 65+: extra care on large transfers"
+    ],
+    "notes": [
+      "Prefers calls in the morning",
+      "Brother Jake helps with the app"
+    ]
+  },
+  "accounts": [
+    {
+      "id": "A-1",
+      "type": "Wallet",
+      "label": "Harborview Wallet",
+      "currency": "USDC",
+      "balance": 40250.0,
+      "last4": "9031"
+    },
+    {
+      "id": "A-2",
+      "type": "Checking",
+      "label": "Everyday Checking",
+      "currency": "USD",
+      "balance": 3120.55,
+      "last4": "2276"
+    }
+  ],
+  "cards": [
+    {
+      "id": "K-1",
+      "brand": "Visa",
+      "kind": "debit",
+      "number": "4111222233334412",
+      "last4": "4412",
+      "status": "active",
+      "account": "A-1"
+    }
+  ],
+  "payees": [
+    {
+      "id": "p1",
+      "label": "brother",
+      "name": "Jake Lopez",
+      "relation": "brother",
+      "address": "0x51c2…9e04"
+    },
+    {
+      "id": "p2",
+      "label": "landlord",
+      "name": "Greenview Properties",
+      "relation": "landlord",
+      "address": "0x8a01…77b3"
+    },
+    {
+      "id": "p3",
+      "label": "mom",
+      "name": "Ana Lopez",
+      "relation": "mother",
+      "address": "0x2f9d…1c60"
+    }
+  ],
+  "transactions": [
+    {
+      "id": "t1",
+      "date": "Dec 13",
+      "merchant": "Blue Bottle Coffee",
+      "amount": -4.75
+    },
+    {
+      "id": "t2",
+      "date": "Dec 12",
+      "merchant": "Lyft",
+      "amount": -23.1
+    },
+    {
+      "id": "t3",
+      "date": "Dec 12",
+      "merchant": "ElectroHub Online",
+      "amount": -899.0
+    },
+    {
+      "id": "t4",
+      "date": "Dec 10",
+      "merchant": "Netflix",
+      "amount": -15.49
+    },
+    {
+      "id": "t5",
+      "date": "Dec 1",
+      "merchant": "Rent to landlord",
+      "amount": -1800.0
+    },
+    {
+      "id": "t6",
+      "date": "Nov 30",
+      "merchant": "Payroll, Acme Corp",
+      "amount": 5200.0
+    }
+  ],
+  "verification": {
+    "required": [
+      "name",
+      "second_factor"
+    ],
+    "second_factor_any": [
+      "dob",
+      "card_last4",
+      "phone"
+    ],
+    "note": "Name plus one of: date of birth, card number or its last 4, phone on file. Other details on file are checked and shown, and never verify anyone by themselves.",
+    "supporting": [
+      "email",
+      "address",
+      "zip",
+      "customer_id",
+      "account"
+    ]
+  }
+}
