@@ -29,10 +29,6 @@ from pipecat.frames.frames import Frame, LLMSetToolsFrame, TranscriptionFrame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.services.whissle.arc_tagger import ArcTaggerProcessor, ArcTagsFrame
 
-ADAPTERS = Path(
-    os.environ.get("ARC_GUARD_DIR", Path(__file__).resolve().parents[4] / "arc-guard-adapters")
-)
-
 #: shadow: the adapters run and are shown, and the log records what the guard
 #: would have done with them, but only the caller's story decides. enforce: the adapters decide
 #: too (default), and only when the artifact says it was released after evaluation.
@@ -69,7 +65,8 @@ class AdapterStepper:
             del self._snapshots[k]  # revised words, and states too old to roll back to
         steps = []
         for j, r in enumerate(readouts):
-            out = self.adapter.step(r, r["index"], speaker, final and j == len(readouts) - 1)
+            end = final and j == len(readouts) - 1
+            out = self.adapter.step(r.get("word", ""), r, r["index"], speaker, end)  # masked word
             self._snapshots[r["index"]] = self.adapter.snapshot()
             steps.append(
                 {
@@ -93,20 +90,24 @@ def adapter_released(guard) -> bool:
 
 
 def load_arc_guard():
-    """The Arc Guard adapters' runtime with its trained artifacts, or None (the graph then goes by the caller's story alone)."""
-    runtime, artifacts = ADAPTERS / "runtime", ADAPTERS / "artifacts"
-    if not (runtime / "arc_guard.py").exists() or not artifacts.exists():
-        return None
-    if str(runtime) not in sys.path:
-        sys.path.insert(0, str(runtime))
-    try:
-        from arc_guard import ArcGuard
+    """The learned scam model, or None (the graph then goes by the caller's story alone).
 
-        guard = ArcGuard.load(artifacts)
-        logger.info(f"Arc Guard adapters loaded from {artifacts}")
+    It is Arc Tagger's ``variants/bank-calls``, and needs onnxruntime.
+    """
+    home = Path(os.environ.get("ARCTAG_HOME", Path(__file__).parent / "arc-tagger-c"))
+    variant = home / "variants" / "bank-calls"
+    if not (variant / "model").exists():
+        return None
+    if str(variant) not in sys.path:
+        sys.path.insert(0, str(variant))
+    try:
+        from arctag_bank_calls import BankCalls
+
+        guard = BankCalls()
+        logger.info("Learned scam model loaded")
         return guard
-    except Exception as e:  # a broken artifact must not take the call down
-        logger.warning(f"Arc Guard adapters not loaded: {e}")
+    except Exception as e:  # a broken model must not take the call down
+        logger.warning(f"Learned scam model not loaded: {e}")
         return None
 
 
@@ -127,7 +128,7 @@ class TurnGuard(FrameProcessor):
             bank  # the call's BankSession: hears the route, gives Lulu value-free bank state
         )
         self._send = send
-        self._adapter = adapter  # an ArcGuard runtime (arc-guard-adapters), or None
+        self._adapter = adapter  # the learned scam model, or None
         mode = mode or MODE
         self.enforce = bool(adapter) and mode == "enforce" and adapter_released(adapter)
         if adapter and mode == "enforce" and not self.enforce:

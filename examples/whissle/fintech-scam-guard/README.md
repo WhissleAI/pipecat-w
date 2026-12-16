@@ -240,37 +240,19 @@ On 40 ordinary opening lines written before testing (`openings.json`), false ala
 The calls are synthetic, and the learned model was trained on many of them. Expect worse on real
 calls, and measure there before relying on it.
 
-## Arc Guard adapters
+## The learned scam model
 
-`../../../../arc-guard-adapters/` (outside the SDK: a training recipe, not shipped
-code) trains tiny streaming models over 1-step Arc's per-word read-outs:
-- one running state per call, updated on every word;
-- heads for running scam risk, the caller's flow and distress;
-- trained on labelled synthetic bank calls, and evaluated against hand-set thresholds.
+Arc Tagger's `variants/bank-calls` (a preview, in the arc-tagger-c checkout) keeps a running scam score over the
+whole call, from Arc's read-outs and the masked words. `turn_guard.load_arc_guard()` loads it when its files are there. It steps on
+every word, the caller's and Lulu's, and is re-run from a saved state when an interim is revised.
 
-`turn_guard.load_arc_guard()` loads its runtime and artifacts when present. The adapters
-then step on every word, the caller's and Lulu's, and are re-run from a saved state when
-an interim is revised. The scam head only backs up a scam the caller described: alone it was wrong
-on 13 of 139 ordinary calls.
-
-The shipped adapter (`shared`) has 94k parameters, runs at about 0.5 ms per word and
-reads Arc's read-outs only. It trained on 598 synthetic labelled calls: 43% scams and
-173 hard negatives. Held-out test results (88 calls), against three hand-set cues over the
-same Arc stream:
-
-| | AUC | scams caught | legit paused | hard negatives paused |
-|---|---|---|---|---|
-| Hand-set cues | 0.68 | 3 / 40 | 0 / 48 | 0 / 26 |
-| Arc Guard adapter | 0.98 | 31 / 40 | 1 / 48 | 0 / 26 |
-
-It catches scams late, usually a turn or two after the first clear evidence, because its
-threshold sits at 0.987. Care first is decided by crisis words matched on this computer, not by
-the distress head: that head had one crisis example in its test set and missed the one here. Its flow and distress heads are no better than a linear model on
-Arc's tags, so neither decides anything.
+It is a preview, marked not released, so the demo runs it in the shadow: its score is logged and shown, and decides
+nothing. On 120 independent synthetic calls it caught 17 of 60 scams and flagged 4 of 60 ordinary calls. Words Arc masks
+reach it masked.
 
 `ARC_GUARD_MODE`:
 - `enforce` (the default): the adapter counts, but only if the artifact
-  says `released` (its release rule, recorded in `arc_guard.json`).
+  says `released` (its release rule, recorded in the model's JSON).
 - `shadow`: the adapter runs and is shown, and the log records what it would have done.
 
 ## Run
