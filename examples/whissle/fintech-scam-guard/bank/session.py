@@ -15,8 +15,12 @@ from pathlib import Path
 
 from loguru import logger
 
+from pipecat.services.whissle.arc_tagger import is_amount
+
 from .assist import LiveAssist
 from .linker import _KIN, CallContext, link_update, llm_outcome, load_profile
+from .reply_check import caller_amounts
+from .stream import Record, page_details
 from .verify import Verification
 
 HERE = Path(__file__).parent
@@ -68,6 +72,19 @@ _IDENTITY_TALK = set(
 )
 
 
+def _card_forms(number: str) -> list[str]:
+    """A whole card number: as one word, in fours, digit by digit, and in spoken pairs."""
+    fours = [number[i : i + 4] for i in range(0, len(number), 4)]
+    out = [number, " ".join(fours), *_spoken(number)]
+    pairs = [_say_pair(f[i : i + 2]) for f in fours for i in (0, 2)]
+    return out + ([" ".join(pairs)] if all(pairs) else [])
+
+
+def _id_forms(cid: str) -> list[str]:
+    digits = "".join(ch for ch in cid if ch.isdigit())
+    return [cid, digits, *_spoken(digits)] if digits else []
+
+
 def known_pii(profile: dict) -> dict[str, list[str]]:
     """Every value on file, in the forms people say it, for Arc's ``known_pii``: these are
     masked wherever they appear, whether or not the model spots them."""
@@ -100,10 +117,12 @@ def known_pii(profile: dict) -> dict[str, list[str]]:
     user, _, host = email.partition("@")
     return {
         "name": sorted(set(n for n in names if n), key=len, reverse=True),
-        "card": [x for last4 in dict.fromkeys(cards) for x in [last4, *_spoken(last4)]],
+        "card": [x for last4 in dict.fromkeys(cards) for x in [last4, *_spoken(last4)]]
+        + [x for k in profile.get("cards", []) if k.get("number") for x in _card_forms(k["number"])],
         "phone": [phone, f"{phone[:3]} {phone[3:6]} {phone[6:]}", *_spoken(phone)] if phone else [],
         "email": [email, f"{user.replace('.', ' dot ')} at {host.replace('.', ' dot ')}"] if email else [],
-        "address": [a for a in address if a],
+        "address": [a for a in address if a] + ([c["zip"], *_spoken(c["zip"])] if c.get("zip") else []),
+        "gov_id": _id_forms(c.get("id", "")),
         "dob": dob,
     }
 
@@ -137,6 +156,7 @@ def page_profile(profile: dict) -> dict:
         "cards": [{k: k_.get(k) for k in ("brand", "kind", "last4", "status")} for k_ in profile.get("cards", [])],
         "payees": [{k: p.get(k) for k in ("id", "label", "name", "relation")} for p in profile.get("payees", [])],
         "recent": profile.get("transactions", [])[:3],
+        "details": page_details(profile),
     }
 
 
@@ -186,11 +206,51 @@ class BankSession:
         self.last_assist: dict | None = None
         self.last_hits: list[dict] = []
         self._level = self.verify.snapshot()["level"]
+        self._just_verified = False  # this turn completed the identity check
         self._contexts: dict[str | None, CallContext] = {}  # per speaker, across turns
         self._turn_links: list[dict] = []  # this turn's only, for the LLM note
         self._names: list[str] = []  # this turn's readable person names, for scrub()
         self._names_on_file = _people(self.profile)
         self._values = _values(self.profile)
+        self.record = Record(self.profile)  # every detail on file, matched word by word
+        self._heard: dict[int, list[str]] = {}  # the open sentence's raw words, by stream position
+        self._live: set[str | None] = set()  # speakers with interim matches on the page
+        self._off: set[str] = set()  # details that read as wrong in the last update
+        self.caller_money: set[float] = set()  # amounts the customer said, for the reply check
+
+    def attach(self, arc):
+        """Read the words as heard from ``arc``, on this machine, to match them mid-sentence."""
+
+        async def heard(_arc, start: int, words: list[str], final: bool):
+            self._heard = {} if final else {start: words}
+
+        arc.add_event_handler("on_raw_words", heard)
+
+    async def _stream(self, frame, speaker: str | None):
+        """Progress on the customer's details while the sentence is still open. Decides nothing."""
+        lo = frame.tokens[0]["start"] if frame.tokens else 0
+        words = self._heard.get(lo)
+        if not words:
+            return
+        context = self._context(speaker)
+        try:
+            items = self.record.read(words, context.prompt, context.new_contact)
+            links = self.record.links(words, items)
+        except Exception as e:  # progress is a convenience: it must not end the call
+            logger.warning(f"streaming match failed: {e}")
+            return
+        if not items and not links and speaker not in self._live:
+            return
+        self._live.add(speaker)
+        off = {i["id"] for i in items if i["state"] == "off"}
+        for i in items:  # speech recognition often corrects a word in its next update: red waits for that
+            if i["state"] == "off" and i["id"] not in self._off:
+                i["state"] = "matching"
+        self._off = off
+        keep = ("id", "label", "have", "need", "unit", "state")
+        await self.send({"type": "verify_live", "speaker": speaker, "items": [{k: i[k] for k in keep} for i in items]})
+        await self.send({"type": "entities", "speaker": speaker, "final": False,
+                         "items": [{**lk, "start": lk["start"] + lo, "end": lk["end"] + lo} for lk in links]})
 
     async def start(self):
         await self.send(page_profile(self.profile))
@@ -268,6 +328,8 @@ class BankSession:
             if _surname_like(words[k]) and _NAME_LEAD.search(" ".join(words[max(0, k - 4) : k]).lower()):
                 found.append((k, k + 1))
         for a, b in found:
+            if is_amount(words[max(a, 0) : b], words[b] if b < len(words) else ""):
+                continue  # "send fifty dollars", read as a person
             run: list[str] = []
             for k in range(max(a, 0), b + 1):
                 if k < b and k + lo not in masked:
@@ -302,7 +364,10 @@ class BankSession:
         """One Arc update. Links and verification on final sentences; assist and retrieval
         on each closed utterance."""
         if not frame.final:
+            await self._stream(frame, speaker)
             return
+        if speaker == "user":
+            self.caller_money |= caller_amounts(frame.text or "")
         upd = frame.update or {}
         tokens = frame.tokens or []
         lo = tokens[0]["start"] if tokens else 0
@@ -336,7 +401,14 @@ class BankSession:
                 for lk in links
             ]  # fmt: skip
             await self.send({"type": "entities", "speaker": speaker, "final": True, "items": shown})
+        if speaker in self._live:  # the sentence is closed: the decision replaces the progress
+            self._live.discard(speaker)
+            self._off = set()
+            if not links:
+                await self.send({"type": "entities", "speaker": speaker, "final": True, "items": []})
+            await self.send({"type": "verify_live", "speaker": speaker, "items": []})
         snap = self.verify.snapshot()
+        self._just_verified = snap["level"] == "verified" and self._level != "verified"
         if changed or snap["level"] != self._level:
             self._level = snap["level"]
             await self.send({"type": "verify", **snap})
@@ -372,6 +444,8 @@ class BankSession:
                   "failed": "Identity: verification failed; don't discuss the account."}[snap["level"]]]
         outcomes = dict.fromkeys(filter(None, (llm_outcome(lk, self.profile) for lk in self._turn_links)))
         parts += [o[0].upper() + o[1:] + "." for o in outcomes]
+        if self._just_verified:
+            parts.append("If the caller asked for something before the check, do it now with your tools.")
         if self.last_assist and self.last_assist.get("suggestions"):
             step = self.last_assist["suggestions"][0]["text_llm"]
             if self._value_free(step):

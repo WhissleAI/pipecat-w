@@ -17,6 +17,8 @@ Rules (CONTRACT.md "Only the customer's own speech verifies"):
   what they had matched.
 * An alias ("Maria") does not satisfy the name factor; the full name does.
 * Two mismatches (any factors) fail verification for the session; ``failed`` is final.
+* The other details on file (email, address, ZIP, customer ID, account digits) are checked
+  and shown the same way. They are ``supporting``: they never verify or fail anyone.
 * Repeats of the same observation (same factor, position and result, e.g. an interim
   then a final update of one phrase) count once.
 
@@ -31,26 +33,37 @@ from .linker import Link, llm_outcome
 FACTOR_LABELS = {
     "name": "Full name",
     "dob": "Date of birth",
-    "card_last4": "Card last 4 digits",
-    "phone": "Phone on file",
+    "card_last4": "Card digits",
+    "phone": "Phone number",
+    "email": "Email",
+    "address": "Address",
+    "zip": "ZIP code",
+    "customer_id": "Customer ID",
+    "account": "Account digits",
 }
 MAX_MISMATCHES = 2
 
 
 def factor_of(link: Link) -> str | None:
     """Which checklist factor a link speaks to, if any (only definite matches/mismatches)."""
+    kind, field = link["kind"], link.get("field") or ""
+    if kind == "account" and field.startswith("accounts[") and link["status"] == "known":
+        return "account"
     if link["status"] not in ("verified", "mismatch"):
         return None
-    kind, field = link["kind"], link.get("field") or ""
     if kind == "person" and field == "customer.name":
         return "name"
     if kind == "date" and field == "customer.dob":
         return "dob"
     if kind == "card" and field.startswith("cards["):
         return "card_last4"
-    if kind == "phone" and field == "customer.phone":
-        return "phone"
-    return None
+    return {
+        "customer.phone": "phone",
+        "customer.email": "email",
+        "customer.address": "address",
+        "customer.zip": "zip",
+        "customer.id": "customer_id",
+    }.get(field)
 
 
 class Verification:
@@ -58,6 +71,7 @@ class Verification:
         self._profile = profile
         rules = profile.get("verification", {})
         self._second = tuple(rules.get("second_factor_any", ("dob", "card_last4", "phone")))
+        self._supporting = tuple(rules.get("supporting", ()))
         self._factors = {
             fid: {
                 "id": fid,
@@ -65,8 +79,10 @@ class Verification:
                 "state": "pending",
                 "at": None,
                 "evidence": None,
+                "role": "name" if fid == "name" else "strong" if fid in self._second else "supporting",
+                "mentioned": False,  # right, but said about someone else: proves nothing
             }
-            for fid in ("name", *self._second)
+            for fid in ("name", *self._second, *self._supporting)
         }
         self._mismatches = 0
         self._failed = False
@@ -82,7 +98,7 @@ class Verification:
         matched = {fid for fid, f in self._factors.items() if f["state"] == "matched"}
         if "name" in matched and matched & set(self._second):
             return "verified"
-        return "partial" if matched else "none"
+        return "partial" if matched - set(self._supporting) else "none"
 
     @property
     def factors(self) -> list[dict]:
@@ -113,12 +129,18 @@ class Verification:
             return []
         if speaker == "caller":
             return self._note_caller(link, at)
+        fid = factor_of(link)
+        if speaker == "user" and link.get("claim") == "mention" and link["status"] != "mismatch" and fid in self._factors:
+            factor = self._factors[fid]
+            if factor["mentioned"] or factor["state"] != "pending":
+                return []
+            factor["mentioned"] = True
+            return [{"type": "factor", **factor}]
         if speaker != "user" or link.get("claim") != "self":
             return []
-        fid = factor_of(link)
         if fid is None or fid not in self._factors or self._failed:
             return []
-        state = "matched" if link["status"] == "verified" else "mismatch"
+        state = "mismatch" if link["status"] == "mismatch" else "matched"
         key = (fid, link["start"], link["end"], state)
         if key in self._seen:
             return []
@@ -128,7 +150,9 @@ class Verification:
         factor = self._factors[fid]
         changed = factor["state"] != state
         factor.update(state=state, at=at, evidence=llm_outcome(link, self._profile))
-        if state == "mismatch":
+        if state == "mismatch" and fid in self._supporting:
+            changed = True  # an old address is not an impostor: shown, not counted
+        elif state == "mismatch":
             self._mismatches += 1
             changed = True  # every mismatch is news: it brings failure closer
             if self._mismatches >= MAX_MISMATCHES:
@@ -159,6 +183,7 @@ class Verification:
             return []
         entry = {
             "kind": link["kind"],
+            "label": FACTOR_LABELS.get(factor_of(link) or ""),
             "status": link["status"],
             "field": link.get("field"),
             "at": at,

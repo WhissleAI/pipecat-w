@@ -25,6 +25,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from bank.reply_check import claimed
 from gate import SendGate
 from guard_graph import STRONG_CUES
 from loguru import logger
@@ -115,7 +116,7 @@ CLAIMS = {
 
 def phantom_claims(reply: str, called: set[str]) -> list[str]:
     """Tools a reply claims to have used but that weren't called (successfully) this turn."""
-    return [tool for tool, pattern in CLAIMS.items() if tool not in called and pattern.search(reply)]
+    return [tool for tool, pattern in CLAIMS.items() if tool not in called and claimed(pattern, reply)]
 
 
 #: Tools that show or change the account: only for a caller Arc has verified. The rest
@@ -168,6 +169,7 @@ class AgentSession:
         self.turn_tools: set[str] = set()  # tools that went through since the caller last spoke
         self.guard: dict | None = None  # the guard graph's decision for this turn (turn_guard.py)
         self.phantoms: list[str] = []
+        self.results: list[tuple[str, dict, dict]] = []  # (tool, arguments, result): the sources of Ava's replies
         self.done_tools: set[str] = set()  # actions that succeeded anywhere in this call
         self.pending: dict[str, dict] = {}  # approvals waiting in the app
 
@@ -408,6 +410,8 @@ class AgentSession:
                     logger.warning(f"agent: {name} failed: {e}")
                     result = {"status": "error", "reason": "The system had a problem; offer a specialist."}
                 await self._log(name, copy.deepcopy(args), kind, result)
+                if result.get("status") not in ("refused", "error"):
+                    self.results.append((name, copy.deepcopy(args), copy.deepcopy(result)))
                 await params.result_callback(result)
 
             return FunctionSchema(name=name, description=description, properties=properties or {},

@@ -624,6 +624,7 @@ class LiveAssist:
         self.topic: str = "other"
         self.topic_turn = -99
         self.topic_trail: list[str] = []
+        self.payee: dict | None = None  # the saved payee last named on this call
         self.scam_words = False  # this turn tells a scam story, whatever its topic
         self.scam_seen = False  # scam signs earlier in this call keep the warning up
 
@@ -1075,14 +1076,14 @@ class LiveAssist:
                 "info",
             )
         elif topic == "transfer":
-            payee = by_kind.get("payee")
+            payee = by_kind.get("payee") or self.payee  # named before the identity check: still the same payment
             if payee and payee.get("status") == "known":
                 add(
                     "confirm_payee",
                     f"Confirm payee and amount: {payee['display']}"
                     if payee.get("display")
                     else "Confirm the payee and amount",
-                    "Confirm the saved payee and the amount back before sending.",
+                    "Saved payee: set up the transfer now with prepare_transfer; the customer confirms it in the app.",
                     f"{arc_i} · payee on file",
                     "next",
                 )
@@ -1178,6 +1179,9 @@ class LiveAssist:
         text = read["text"] or ""
         links = [lk for lk in links or [] if isinstance(lk, dict)]
         self.turn += 1
+        person = next((lk for lk in links if lk.get("kind") in ("payee", "person")), None)
+        if person and person.get("field") not in ("customer.name", "customer.aliases"):
+            self.payee = person if person["kind"] == "payee" else None  # someone else named: not that payee
         topic, topic_why = self._topic(text, read, links, route)
         if topic != "other":
             if not self.topic_trail or self.topic_trail[-1] != topic:

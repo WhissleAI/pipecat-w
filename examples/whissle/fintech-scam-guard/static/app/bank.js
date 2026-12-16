@@ -13,6 +13,7 @@ const NS = "bk";
 // ---------- small helpers ----------
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const clock = s => (s == null || isNaN(s)) ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const conf = p => p >= 0.7 ? `${NS}-hi` : p >= 0.4 ? `${NS}-mid` : "";  // the meter's colour
 const pct = p => `${Math.round(Math.max(0, Math.min(1, +p || 0)) * 100)}%`;
 const initials = name => String(name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("");
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : "";
@@ -260,6 +261,7 @@ function apply(root, st) {
         const extra = [...t.classList].filter(c => c.startsWith(`${NS}-`) && !want.includes(c));
         if (extra.length) t.classList.remove(...extra);
         t.classList.add(...want);
+        t.classList.toggle(`${NS}-said-by-caller`, link.speaker === "caller" && link.status === "verified");
         t.classList.toggle(`${NS}-first`, i === 0);
         t.classList.toggle(`${NS}-last`, i === toks.length - 1);
         t.dataset.bk = k;
@@ -324,12 +326,35 @@ function hideTip() { tipEl?.classList.remove("on"); }
 
 // ---------- 3. identity checklist ----------
 const LEVELS = {none: "Not verified", partial: "Partly verified", verified: "Verified", failed: "Failed"};
-const FACTOR_LABELS = {name: "Name on account", dob: "Date of birth", card_last4: "Card last 4", phone: "Phone on file"};
+const FACTOR_LABELS = {name: "Full name", dob: "Date of birth", card_last4: "Card digits", phone: "Phone number",
+  email: "Email", address: "Address", zip: "ZIP code", customer_id: "Customer ID", account: "Account digits"};
+const SUPPORTING = ["email", "address", "zip", "customer_id", "account"];
 const SECOND = ["dob", "card_last4", "phone"];
-const STATE_WORD = {pending: "Waiting", matched: "Matched", mismatch: "Doesn't match", skipped: "Not needed"};
+const STATE_WORD = {pending: "Waiting", matched: "Matched", mismatch: "Doesn't match", skipped: "Not needed",
+  mentioned: "Not their own", matching: "", confirming: "Matches so far", off: "Doesn't match"};
+// what the panel knows between messages: the record's values, the last decision, the open sentence's progress
+const ID = new WeakMap();
+const idState = el => ID.get(el) || (ID.set(el, {values: {}, last: {level: "none", factors: []}, live: {}}), ID.get(el));
+
+/** The record's values on file, shown beside each detail (this screen is the bank's own). */
+export function setIdentityDetails(el, details) {
+  if (!el) return;
+  const st = idState(el);
+  st.values = Object.fromEntries((details || []).map(d => [d.id, d.value]));
+  renderVerify(el, st.last);
+}
+/** Progress while a sentence is still being said. The decision comes with the next `verify`. */
+export function renderVerifyLive(el, msg) {
+  if (!el || msg.speaker !== "user") return;  // the other party's words move nothing here
+  const st = idState(el);
+  st.live = Object.fromEntries((msg.items || []).map(i => [i.id, i]));
+  renderVerify(el, st.last);
+}
 
 export function renderVerify(el, msg) {
   if (!el || !msg) return;
+  const st = idState(el); st.last = msg;
+  if (!(msg.factors || []).length) st.live = {};
   const part = skeleton(el, "verify", `
     <section class="${NS}-verify" aria-label="Identity check">
       <div class="${NS}-head"><div class="${NS}-label">Identity</div>
@@ -352,20 +377,26 @@ export function renderVerify(el, msg) {
   const byId = Object.fromEntries(factors.map(f => [f.id, f]));
   const name = byId.name || {id: "name", label: FACTOR_LABELS.name, state: "pending"};
   const seconds = SECOND.map(id => byId[id] || {id, label: FACTOR_LABELS[id], state: "pending"});
-  const others = factors.filter(f => f.id !== "name" && !SECOND.includes(f.id));
+  const others = SUPPORTING.filter(id => byId[id] || st.values[id]).map(id => byId[id] || {id, label: FACTOR_LABELS[id], state: "pending"});
   const secondDone = seconds.some(f => f.state === "matched");
   const row = (f, sub) => {
-    const state = sub && secondDone && f.state === "pending" ? "skipped" : (STATE_WORD[f.state] ? f.state : "pending");
-    const ic = {matched: "check", mismatch: "warn", pending: "ring", skipped: "ring"}[state];
+    const live = f.state === "matched" ? null : st.live[f.id];
+    const state = live ? {matching: "matching", matched: "confirming", off: "off"}[live.state]
+      : f.state === "pending" && f.mentioned ? "mentioned"
+      : sub && secondDone && f.state === "pending" ? "skipped" : (STATE_WORD[f.state] ? f.state : "pending");
+    const ic = {matched: "check", mismatch: "cross", off: "cross", mentioned: "warn", matching: "dot", confirming: "dot", pending: "ring", skipped: "ring"}[state];
+    const word = state === "matching" ? `${live.have} of ${live.need} ${live.unit}` : STATE_WORD[state];
+    const value = st.values[f.id];
     return `<li class="${NS}-check ${NS}-st-${state}">
       <span class="${NS}-check-ic">${icon(ic)}</span>
-      <span class="${NS}-check-main"><b>${esc(f.label || FACTOR_LABELS[f.id] || human(f.id))}</b>${f.evidence && state !== "skipped" ? `<small>${esc(f.evidence)}</small>` : ""}</span>
-      <span class="${NS}-check-state">${STATE_WORD[state]}${f.at != null && (state === "matched" || state === "mismatch") ? ` <time>${clock(f.at)}</time>` : ""}</span>
+      <span class="${NS}-check-main"><b>${esc(f.label || FACTOR_LABELS[f.id] || human(f.id))}</b></span>
+      <span class="${NS}-check-state" title="${esc(value || "")}">${state === "pending" && value ? `<span class="${NS}-sr">${word}, on file: </span>${esc(value)}` : word}</span>
+      ${live ? `<span class="${NS}-meter" aria-hidden="true"><i style="width:${pct(live.have / live.need)}"></i></span>` : ""}
     </li>`;
   };
   part("checks").innerHTML = row(name) +
     `<li class="${NS}-group"><div class="${NS}-group-h">Plus one of</div><ol>${seconds.map(f => row(f, true)).join("")}</ol></li>` +
-    others.map(f => row(f)).join("");
+    (others.length ? `<li class="${NS}-group"><div class="${NS}-group-h">Supporting details</div><ol>${others.map(f => row(f)).join("")}</ol></li>` : "");
 
   const unlocks = msg.unlocks || [];
   const un = part("unlock");
@@ -374,7 +405,7 @@ export function renderVerify(el, msg) {
     ? `${icon("unlock")}<span>Account details and documents open</span>`
     : `${icon("lock")}<span>Account details open after verification</span>`;
 
-  const said = (msg.said_by_caller || []).map(s => typeof s === "string" ? s : s.label || s.kind || s.id).filter(Boolean);
+  const said = (msg.said_by_caller || []).map(s => typeof s === "string" ? s : s.label || (s.kind === "person" ? "another name" : s.kind) || s.id).filter(Boolean);
   const sp = part("said");
   sp.hidden = !said.length;
   sp.innerHTML = said.length ? `<b>Caller said:</b> ${esc([...new Set(said)].join(", "))}. <span>Said by the caller, doesn't verify anyone.</span>` : "";
@@ -408,7 +439,7 @@ export function renderAssist(el, msg) {
     <div class="${NS}-rd"><span class="${NS}-rd-k">${k}</span>
       <div class="${NS}-rd-v">${xs.map((x, i) => `
         <div class="${NS}-rd-item${i || x.label === null ? ` ${NS}-rd-alt` : ""}"><span>${esc(x.label || human(x.tag))}</span>${x.p != null ? `<em>${pct(x.p)}</em>
-        <span class="${NS}-meter" aria-hidden="true"><i style="width:${pct(x.p)}"></i></span>` : ""}</div>`).join("")}
+        <span class="${NS}-meter" aria-hidden="true"><i class="${conf(x.p)}" style="width:${pct(x.p)}"></i></span>` : ""}</div>`).join("")}
       </div></div>`).join("") || `<p class="${NS}-empty">Reads each sentence as it closes.</p>`;
 
   const topic = part("topic");
@@ -453,7 +484,7 @@ export function renderKnowledge(el, msg) {
         <div class="${NS}-doc-h">
           ${h.locked ? icon("lock", `${NS}-doc-lock`) : ""}
           <b>${esc(h.title)}</b>
-          <span class="${NS}-score" title="Match ${pct(h.score)}"><span class="${NS}-meter" aria-hidden="true"><i style="width:${pct(h.score)}"></i></span><em>${pct(h.score)}<span class="${NS}-sr"> match</span></em></span>
+          <span class="${NS}-score" title="Match ${pct(h.score)}"><span class="${NS}-meter" aria-hidden="true"><i class="${conf(h.score)}" style="width:${pct(h.score)}"></i></span><em>${pct(h.score)}<span class="${NS}-sr"> match</span></em></span>
         </div>
         <div class="${NS}-doc-sec">${esc([h.section, h.scope === "account" ? "Account" : h.scope === "general" ? "General" : h.scope].filter(Boolean).join(" · "))}${h.locked ? `<span class="${NS}-sr">, locked</span>` : ""}</div>
         ${h.locked ? `<p class="${NS}-doc-snip">Locked until the caller is verified.</p>` : h.snippet ? `<p class="${NS}-doc-snip">${withMasks(h.snippet)}</p>` : ""}
@@ -484,12 +515,13 @@ export function mountBankPanels(root) {
 /** Route one server message to its panel. Returns true if it was a bank message. */
 export function applyBankMessage(msg, {panels, transcript} = {}) {
   switch (msg?.type) {
-    case "profile": renderProfile(panels?.profile, msg); return true;
+    case "profile": renderProfile(panels?.profile, msg); setIdentityDetails(panels?.verify, msg.details); return true;
     case "entities":
       if (transcript) highlightEntities(transcript, msg);
       if (msg.final !== false) markProfileLinks(panels?.profile, msg.items);
       return true;
     case "verify": renderVerify(panels?.verify, msg); return true;
+    case "verify_live": renderVerifyLive(panels?.verify, msg); return true;
     case "assist": renderAssist(panels?.assist, msg); return true;
     case "rag": renderKnowledge(panels?.knowledge, msg); return true;
   }

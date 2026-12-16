@@ -618,11 +618,12 @@ def _resolve_digits(hint: str, text: str, profile: dict) -> dict | None:
     if len(digits) == 4 or 12 <= len(digits) <= 19:
         last4 = digits[-4:]
         for i, c in enumerate(profile.get("cards", [])):
-            if c["last4"] == last4:
+            # a whole number must match whole: the last four alone are printed on receipts
+            if c["last4"] == last4 and (len(digits) == 4 or digits == c.get("number", digits)):
                 return {"kind": "card", "status": "verified",
                         "display": f"{c['brand']} ••{last4} · on file", "field": f"cards[{i}].last4"}  # fmt: skip
         for i, a in enumerate(profile.get("accounts", [])):
-            if a.get("last4") == last4:
+            if a.get("last4") == last4 and len(digits) == 4:
                 return {"kind": "account", "status": "known",
                         "display": f"{a['label']} ••{last4} · on file", "field": f"accounts[{i}].last4"}  # fmt: skip
         if hint == "card" or len(digits) >= 12:
@@ -634,6 +635,26 @@ def _resolve_digits(hint: str, text: str, profile: dict) -> dict | None:
         return {"kind": "account", "status": "info",
                 "display": f"one-time code ({len(digits)} digits)", "field": None}  # fmt: skip
     return None
+
+
+#: Words that say what a five-digit number is.
+FIVE_DIGITS = {
+    **dict.fromkeys(["zip", "zipcode", "postcode", "postal"], "customer.zip"),
+    **dict.fromkeys(["customer", "member", "membership", "client"], "customer.id"),
+}
+
+
+def _resolve_id(field: str, text: str, profile: dict) -> dict | None:
+    """A ZIP code or customer ID against the one on file."""
+    on_file = profile["customer"].get(field.split(".")[1])
+    if not on_file:
+        return None
+    digits = _digits_only(text)
+    ok = digits == _digits_only(on_file)
+    kind, noun = ("address", "ZIP code") if field == "customer.zip" else ("account", "customer ID")
+    return {"kind": kind, "status": "verified" if ok else "mismatch",
+            "display": f"{on_file if ok else digits} · " + (f"{noun} on file" if ok else f"differs from {noun} on file"),
+            "field": field}  # fmt: skip
 
 
 def _century(profile: dict) -> int:
@@ -1133,6 +1154,10 @@ class _TurnLinker:
         for lo, hi in self._groups("email"):
             if t.known(lo, hi):
                 self._contact(lo, hi, "email", _resolve_email(t.raw(lo, hi), self.profile))
+        for lo, hi in self._spoken_emails():
+            if t.known(lo, hi) and not any(self.used[lo:hi]):
+                self._contact(lo, hi, "email", _resolve_email(t.raw(lo, hi), self.profile))
+                self.used[lo:hi] = [True] * (hi - lo)
         street = _tokens(self.profile["customer"].get("address", "").split(",")[0])[1:2]
         i = 0
         while i < len(t):
@@ -1161,6 +1186,21 @@ class _TurnLinker:
                 self.used[i:end] = [True] * (end - i)
                 j = end
             i = max(j, i + 1)
+
+    def _spoken_emails(self) -> list[tuple[int, int]]:
+        """Emails Arc gave no span for: "m.lopez@example.com", "m dot lopez at example dot com"."""
+        n, out = self.turn.norm, []
+        for i, w in enumerate(n):
+            if re.fullmatch(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", w):
+                out.append((i, i + 1))
+            elif w == "at" and 0 < i < len(n) - 3 and n[i + 2] == "dot":
+                lo, hi = i - 1, i + 4
+                while lo > 1 and n[lo - 1] == "dot":
+                    lo -= 2
+                while hi < len(n) - 1 and n[hi] == "dot":
+                    hi += 2
+                out.append((lo, hi))
+        return out
 
     def _address_talk(self, i: int) -> bool:
         a, b = self.turn.sentence(i)
@@ -1249,6 +1289,10 @@ class _TurnLinker:
 
     def _numbers(self):
         t = self.turn
+        for i, w in enumerate(t.norm):  # "C-20418", written as one word
+            if not self.used[i] and re.fullmatch(r"c-?\d{5}", w):
+                self._add(i, i + 1, _resolve_id("customer.id", w, self.profile))
+                self.used[i] = True
         for lo, hi in self._runs():
             text = " ".join(
                 "" if n in ("dash",) else w for w, n in zip(t.words[lo:hi], t.norm[lo:hi])
@@ -1258,8 +1302,8 @@ class _TurnLinker:
                 self._add(lo, money[0], money[1])
                 continue
             value, kind = self._digits(lo, hi, text)
-            if kind == "phone":
-                self._contact(lo, hi, "phone", value)
+            if kind:
+                self._contact(lo, hi, kind, value)
             else:
                 self._add(lo, hi, value)
 
@@ -1319,6 +1363,8 @@ class _TurnLinker:
         digits = spoken_digits(text)
         if not digits or topic == "dob":
             return None, None
+        if len(digits) == 5 and (field := self._five(lo)):
+            return _resolve_id(field, digits, profile), "address" if field == "customer.zip" else None
         if len(digits) in (10, 11):
             a, _ = self.turn.sentence(lo)
             said_phone = any(_TOPIC.get(w) == "phone" for w in self.turn.norm[max(a, lo - 12) : lo])
@@ -1344,6 +1390,17 @@ class _TurnLinker:
         ):
             return _resolve_digits("id", text, profile), None
         return None, None
+
+    def _five(self, lo: int) -> str | None:
+        """Which five-digit detail a number is, by the words before it or the question."""
+        a, _ = self.turn.sentence(lo)
+        for said in (self.turn.norm[max(a, lo - 8) : lo], re.findall(r"[a-z]+", (self.ctx.prompt or "").lower())):
+            for w in reversed([w for w in said if w not in ("code", "id", "number")]):  # "zip code", "customer ID"
+                if w in FIVE_DIGITS:
+                    return FIVE_DIGITS[w]
+                if w in _TOPIC and _TOPIC[w] != "other":
+                    return None
+        return None
 
     def _four(self, lo, hi, text, toks, near, hints) -> dict | None:
         """Four digits: a card, an account, or none of our business."""
@@ -1533,9 +1590,10 @@ class _TurnLinker:
         after = [c for c in cues if c > last_id]
         blocked = bool(after) or (own_id is None and (ctx.third_party or self.asks_other))
         for lk in self.links:
-            if lk["field"] not in _SECOND_FIELDS and not (lk["field"] or "").startswith("cards["):
+            account = (lk["field"] or "").startswith("accounts[")
+            if lk["field"] not in _SECOND_FIELDS and not account and not (lk["field"] or "").startswith("cards["):
                 continue
-            if lk["status"] not in ("verified", "mismatch"):
+            if lk["status"] not in ("verified", "mismatch") and not account:
                 continue
             a, b = t.sentence(lk["start"])
             around = " ".join(t.norm[a : lk["start"]])
@@ -1662,7 +1720,7 @@ class _TurnLinker:
         ctx.prompt = None
 
 
-_SECOND_FIELDS = {"customer.dob", "customer.phone"}
+_SECOND_FIELDS = {"customer.dob", "customer.phone", "customer.email", "customer.address", "customer.zip", "customer.id"}
 _PRONOUN_NEXT = {"she", "he", "she's", "he's", "her", "his", "who", "who's"}
 # "She asked me to call": after giving the name, it was someone else's.
 _ABOUT_HER = re.compile(
@@ -1711,13 +1769,16 @@ def llm_outcome(link: Link | None, profile: dict | None = None) -> str | None:
     if not link:
         return None
     kind, status, field = link["kind"], link["status"], link.get("field") or ""
-    if link.get("claim") == "mention" and status in ("verified", "mismatch"):
+    if link.get("claim") == "mention" and status in ("verified", "mismatch", "known"):
         # Said about someone else: no hint of whether it matched, so it can't be fished for.
         return {
             "person": "the account holder was mentioned by name, not as the speaker",
             "card": "someone's card digits were given, not as the speaker's own",
             "date": "someone's date of birth was given, not as the speaker's own",
             "phone": "a phone number was given, not as the speaker's own",
+            "email": "an email was given, not as the speaker's own",
+            "address": "address details were given, not as the speaker's own",
+            "account": "account details were given, not as the speaker's own",
         }.get(kind)
     if kind == "person":
         return {
@@ -1739,6 +1800,13 @@ def llm_outcome(link: Link | None, profile: dict | None = None) -> str | None:
             "known": "the card on file was mentioned",
             "verified": "card digits match the card on file",
             "mismatch": "card digits do not match any card on file",
+        }.get(status)
+    if field in ("customer.id", "customer.zip"):
+        noun = "customer ID" if field == "customer.id" else "ZIP code"
+        return {
+            "verified": f"the {noun} matches the one on file",
+            "mismatch": f"the {noun} does not match the one on file",
+            "info": f"a new {noun} was given",
         }.get(status)
     if kind == "account":
         return {

@@ -487,16 +487,41 @@ def digit_count(words: list[str]) -> int:
     return n
 
 
-def checked_mask(span: dict[str, Any], words: list[str], mask: str, growing: bool = False) -> str | None:
+_MONEY_UNITS = {"dollar", "dollars", "bucks", "cents", "usd", "usdc", "euros", "pounds", "percent"}
+_AMOUNT_WORDS = _DIGIT_WORDS | set(
+    "ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty "
+    "forty fifty sixty seventy eighty ninety hundred thousand million and a".split()
+)
+
+
+def is_amount(words: list[str], after: str = "") -> bool:
+    """Whether the words are only an amount: "$50", "fifty dollars", "fifty" before "dollars"."""
+    toks = [t for w in words for t in w.strip(_PUNCT).lower().replace("-", " ").split()]
+    unit = bool(toks) and (toks[-1] in _MONEY_UNITS or after.strip(_PUNCT).lower() in _MONEY_UNITS)
+    if toks and toks[-1] in _MONEY_UNITS:
+        toks = toks[:-1]
+    if not toks or not (unit or toks[0].startswith("$")):
+        return False
+    return all(t in _AMOUNT_WORDS or re.fullmatch(r"\$?\d[\d,]*(\.\d+)?", t) for t in toks)
+
+
+def checked_mask(
+    span: dict[str, Any], words: list[str], mask: str, growing: bool = False, after: str = ""
+) -> str | None:
     """The mask a span's words can actually carry, or None when they can't be what it says.
 
     An email span with nothing email-like ("six") is dropped; a phone span with fewer
     than 7 digits ("829174", a one-time code) is a code, and one with fewer than 4 is
     nothing; a time of day is not a phone. A birth date needs more than one bare number
-    word ("the six digit code" holds no date), unless it is still being spoken.
+    word ("the six digit code" holds no date), unless it is still being spoken. An amount
+    of money ("fifty" before ``after`` = "dollars") is neither a name nor an address, unless
+    the span is a known detail.
     """
     kind = span.get("type", "")
     text = " ".join(words)
+    if kind.endswith((".private_name", ".street_address")) and span.get("src") != "known":
+        if is_amount(words, after):
+            return None
     if kind.startswith("safety.pii.email") and not _EMAILISH.search(text):
         return None
     if kind.startswith("safety.pii.phone"):
@@ -541,7 +566,8 @@ def redact_tokens(
         if act[0] == "mask" and span["end"] <= len(words):
             last = words[span["end"] - 1] if span["end"] else ""
             growing = span["end"] >= len(words) and not last.endswith((".", "?", "!"))
-            mask = checked_mask(span, words[span["start"] : span["end"]], mask, growing)
+            after = words[span["end"]] if span["end"] < len(words) else ""
+            mask = checked_mask(span, words[span["start"] : span["end"]], mask, growing, after)
             if mask is None:
                 continue  # its words can't be what the tag says
         for i in range(max(span["start"], start), min(span["end"], end)):
@@ -712,6 +738,8 @@ class ArcTaggerProcessor(FrameProcessor):
     Event handlers:
 
     - ``on_tags(processor, frame: ArcTagsFrame)``: after every update.
+    - ``on_raw_words(processor, start, words, final)``: the words of every update before
+      masking, ahead of its ``ArcTagsFrame``. For lookups on this machine: don't send them on.
     - ``on_context(processor, speaker, readouts)``: after ``add_context`` words, with
       ``per_word``: one text-free read-out per word, as in ``word_readouts``.
 
@@ -819,6 +847,10 @@ class ArcTaggerProcessor(FrameProcessor):
         self.context_words = 0  # words fed by add_context, for diagnostics
         self._register_event_handler("on_tags")
         self._register_event_handler("on_context")
+        # The words as heard, before masking, for code on this machine only (a customer-record
+        # lookup while a number is still being read out). Runs before the update's ArcTagsFrame
+        # goes out. Handlers get (processor, start, words, final) and must not send words on.
+        self._register_event_handler("on_raw_words", sync=True)
 
     @property
     def tagger(self) -> ArcTagger | None:
@@ -1035,6 +1067,7 @@ class ArcTaggerProcessor(FrameProcessor):
             redacted=self._redact,
             word_readouts=readouts,
         )
+        await self._call_event_handler("on_raw_words", start, list(raw), final)
         await self._call_event_handler("on_tags", tags)
         await self.push_frame(tags)
 

@@ -18,6 +18,7 @@
     "phone": "(415) 555-0142",
     "email": "m.lopez@example.com",
     "address": "88 Alder Street, San Mateo, CA",
+    "zip": "94401",
     "member_since": "2009",
     "segment": "Retail · Premier",
     "language": "English",
@@ -53,6 +54,7 @@
       "id": "K-1",
       "brand": "Visa",
       "kind": "debit",
+      "number": "4111222233334412",
       "last4": "4412",
       "status": "active",
       "account": "A-1"
@@ -129,6 +131,13 @@
       "card_last4",
       "phone"
     ],
-    "note": "Name plus one of: date of birth, card's last 4 digits, phone on file."
+    "note": "Name plus one of: date of birth, card number or its last 4, phone on file. Other details on file are checked and shown, and never verify anyone by themselves.",
+    "supporting": [
+      "email",
+      "address",
+      "zip",
+      "customer_id",
+      "account"
+    ]
   }
 }

@@ -511,3 +511,10 @@ def test_small_talk_and_identity_answers_bring_up_no_articles():
 def test_a_first_name_is_shown_as_it_was_said():
     _, sent, _ = asyncio.run(_run([("user", "Oh. Yes, this is Maria. Is something wrong?")], "watch", known_pii(PROFILE)))
     assert [i["said"] for m in sent if m["type"] == "entities" for i in m["items"]] == ["Maria"]
+
+
+def test_a_payee_named_before_the_identity_check_is_still_known_after_it():
+    result = _call([("user", "Can you send fifty dollars to my brother for dinner?"),
+                    ("user", "This is Maria Lopez, and my card ends in four four one two.")])  # fmt: skip
+    bank = next(x for x in result if hasattr(x, "llm_note"))
+    assert "prepare_transfer" in bank.llm_note() and "New payee" not in bank.llm_note()

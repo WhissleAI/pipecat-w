@@ -11,6 +11,7 @@ call is checked against what was said.
 """
 
 import array
+import asyncio
 import json
 import math
 import os
@@ -19,7 +20,9 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import aiohttp
-from agent import AGENT_PROMPT, AgentSession, MockBank
+from agent import AGENT_PROMPT, CLAIMS, POLICIES, AgentSession, MockBank
+from bank.linker import load_profile
+from bank.reply_check import ReplyCheck, agent_facts, correction
 from fastapi import WebSocket
 from gate import SendGate
 from loguru import logger
@@ -47,7 +50,12 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.serializers.base_serializer import FrameSerializer
 from pipecat.services.speechmatics.stt import SpeechmaticsSTTService, TurnDetectionMode
 from pipecat.services.speechmatics.tts import SpeechmaticsTTSService
-from pipecat.services.whissle.arc_tagger import ArcTaggerProcessor
+from pipecat.services.whissle.arc_tagger import (
+    ArcTagger,
+    ArcTaggerLibrary,
+    ArcTaggerProcessor,
+    find_arctag_library,
+)
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
 from pipecat.workers.runner import WorkerRunner
 
@@ -149,13 +157,51 @@ class AgentWords(FrameProcessor):
 
     def __init__(self, send: Send, arc: ArcTaggerProcessor | None = None,
                  agent: AgentSession | None = None, correct: Callable[[str], Awaitable[None]] | None = None,
-                 **kwargs):
+                 checker: ReplyCheck | None = None, **kwargs):
         super().__init__(**kwargs)
         self._send = send
         self._arc = arc
         self._agent = agent
         self._correct = correct
         self._spoken: list[str] = []
+        self._checker = checker
+        self._sentence: list[str] = []  # spoken words not checked yet
+        self._words = 0  # words shown this call: where a sentence sits on the page
+        self._checks: list = []
+
+    def _check(self, text: str = "", end: bool = False):
+        """Check each sentence as it starts to be spoken; the speech doesn't wait for it."""
+        if not self._checker or not self._agent:
+            return
+        words = text.split()
+        for i, w in enumerate(words):
+            self._words += 1
+            self._sentence.append(w)
+            if w.rstrip("\"'”)").endswith((".", "?", "!")):
+                self._close_sentence()
+        if end and self._sentence:
+            self._close_sentence()
+
+    def _close_sentence(self):
+        sentence, self._sentence = self._sentence, []
+        at = self._words - len(sentence)
+        facts = agent_facts(self._agent, self._checker.profile, POLICIES)  # what was true when it was said
+        self._checks.append(self.create_task(self._verify(sentence, at, facts)))
+
+    async def _verify(self, sentence: list[str], at: int, facts):
+        try:
+            items = await self._checker.check(" ".join(sentence), facts)
+            if any(i["state"] == "stop" and i["kind"] == "action" for i in items):
+                await asyncio.sleep(1.5)  # "I'm freezing your card now": the tool call comes with the words
+                facts = agent_facts(self._agent, self._checker.profile, POLICIES)
+                items = await self._checker.check(" ".join(sentence), facts)
+        except Exception as e:  # a failed check leaves the sentence uncoloured
+            logger.warning(f"reply check failed: {e}")
+            return []
+        if items:
+            await self._send({"type": "reply_check", "target": "ava",
+                              "items": [{**i, "start": i["start"] + at, "end": i["end"] + at} for i in items]})
+        return items
 
     async def _flush(self):
         if not self._spoken:
@@ -168,6 +214,10 @@ class AgentWords(FrameProcessor):
             bank.on_agent(text)
         # action integrity: a claimed action must have its tool call behind it
         fix = await self._agent.check_reply(text) if self._agent else None
+        self._check(end=True)
+        checks, self._checks = self._checks, []
+        found = [i for items in await asyncio.gather(*checks) for i in items]
+        fix = fix or correction(found)
         if fix and self._correct:
             await self._correct(fix)
 
@@ -176,6 +226,7 @@ class AgentWords(FrameProcessor):
         if isinstance(frame, TTSTextFrame):
             self._spoken.append(frame.text)
             await self._send({"type": "live_agent_text", "text": frame.text})
+            self._check(frame.text)
         elif isinstance(frame, TTSStoppedFrame):
             await self._flush()
         elif isinstance(frame, InterruptionFrame):
@@ -217,6 +268,11 @@ async def run_live_call(
         agent = AgentSession(bank, gate, arc.vault, send)
         on_agent(agent)
         sink = await make_sink(arc)
+        # Ava's replies are read by an Arc handle of their own: the caller's stream stays the caller's
+        reader = await asyncio.to_thread(ArcTagger, ArcTaggerLibrary(find_arctag_library(arc_kwargs.get("lib_path"))),
+                                         arc_kwargs["model_dir"], options={"domain": "talk"})
+        known = {c: [t.lower().split() for t in terms] for c, terms in (arc_kwargs.get("known_pii") or {}).items()}
+        checker = ReplyCheck(load_profile(), reader, known, CLAIMS)
         agent.bank_session = getattr(sink, "bank", None)  # search_help opens account articles once verified
         llm = _llm(AGENT_PROMPT)
         tts = SpeechmaticsTTSService(
@@ -246,7 +302,7 @@ async def run_live_call(
             llm,
             Probe(stats, "llm"),
             tts,
-            AgentWords(send, arc, agent, correct),
+            AgentWords(send, arc, agent, correct, checker),
             transport.output(),
             assistant_aggregator,
         ])
@@ -273,7 +329,10 @@ async def run_live_call(
 
         await runner.add_workers(worker)
         logger.info("Live call started")
-        await runner.run()
+        try:
+            await runner.run()
+        finally:
+            reader.close()
         await stats.tick(force=True)
         on_agent(None)
         logger.info("Live call ended")

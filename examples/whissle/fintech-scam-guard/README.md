@@ -109,7 +109,20 @@ plus microphone access in the browser (allowed on `localhost` / `127.0.0.1`).
   the value on file in place of the mask. **Cloud view** shows the masks the model gets.
 - **Identity** (`verify.py`): the full name plus a birth date, card or phone that match.
   Only details the caller gives as their own count: "I'm Maria Lopez's husband, her card
-  ends in ..." verifies no one. Two wrong details fail the check.
+  ends in ..." verifies no one. Two wrong details fail the check. A full card number must
+  match in full. Email, address, ZIP, customer ID and account digits are checked and shown
+  too, but never verify anyone by themselves.
+- **The record, word by word** (`stream.py`): everything on file is one list of details,
+  matched while the sentence is still being said ("Card digits: 3 of 4 digits"). A word
+  that speech recognition revises takes its progress back. This is progress only: the
+  finished sentence decides.
+- **Ava's replies, checked** (`reply_check.py`): a second Arc handle finds the amounts,
+  percentages, times, dates and merchants in each sentence she says. Local code compares
+  them with her tool results, the record and the bank's policies. Green matches its source,
+  amber has none, red contradicts it, claims an action that didn't happen, or gives details
+  too early. The percentage is how sure Arc is that the words are such a claim. The match
+  itself is exact. Sentences with nothing to compare get no colour. The check runs as she
+  speaks; it doesn't hold her back. A wrong balance or card status is sent back to her to fix.
 - **Live assist** (`assist.py`, `topics.py`): the call's topic, trend and next best steps,
   from phrase rules, Arc's signals and a small text-embedding model.
 - **Help articles** (`rag.py`, `docs/`): local search over 27 short articles. Articles on
@@ -121,6 +134,8 @@ plus microphone access in the browser (allowed on `localhost` / `127.0.0.1`).
 Limits: someone who lies outright and knows two matching details will verify, as they would
 by phone. Topics are right on about four in five sentences we had not tuned for. Indirect
 signs of a person in crisis can be missed: don't rely on this alone.
+
+Colours mean one thing across the page: green is verified, amber needs a check, red is stop.
 
 ## What Ava can do: tools behind a policy
 

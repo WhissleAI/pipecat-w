@@ -449,6 +449,7 @@ def build_app(args) -> FastAPI:
                 known_pii=CUSTOMER, mask_codes=True, per_word=True,
             )
             bank = BankSession(send, "watch", vault=arc.vault)
+            bank.attach(arc)
             await bank.start()
             sink = PageSink(send, gate, adapter=state.setdefault("arc_guard", load_arc_guard()), bank=bank)
             state["sink"] = sink
@@ -519,6 +520,7 @@ def build_app(args) -> FastAPI:
 
         async def make_sink(arc):
             bank = BankSession(session["send"], "talk", vault=arc.vault)
+            bank.attach(arc)
             await bank.start()
             state["bank"] = bank
             sink = PageSink(session["send"], gate, only_role="user", bank=bank)

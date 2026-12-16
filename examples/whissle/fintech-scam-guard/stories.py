@@ -15,6 +15,7 @@ tools as ``live.py``; only the audio is left out.
 import asyncio
 import json
 import os
+import re
 import sys
 import time
 from dataclasses import dataclass, field
@@ -26,7 +27,9 @@ HERE = Path(__file__).parent
 load_dotenv(HERE / ".env")
 os.environ.setdefault("ARCTAG_HOME", str(HERE.parents[3] / "arc-tagger-c"))
 
-from agent import AGENT_PROMPT, AgentSession, MockBank  # noqa: E402
+from agent import AGENT_PROMPT, CLAIMS, POLICIES, AgentSession, MockBank  # noqa: E402
+from bank.linker import load_profile  # noqa: E402
+from bank.reply_check import ReplyCheck, agent_facts, correction  # noqa: E402
 from bank.session import BankSession  # noqa: E402
 from gate import SendGate  # noqa: E402
 from loguru import logger  # noqa: E402
@@ -47,7 +50,12 @@ from pipecat.pipeline.worker import PipelineParams, PipelineWorker  # noqa: E402
 from pipecat.processors.aggregators.llm_context import LLMContext  # noqa: E402
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair  # noqa: E402
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor  # noqa: E402
-from pipecat.services.whissle.arc_tagger import ArcTaggerProcessor  # noqa: E402
+from pipecat.services.whissle.arc_tagger import (  # noqa: E402
+    ArcTagger,
+    ArcTaggerLibrary,
+    ArcTaggerProcessor,
+    find_arctag_library,
+)
 from pipecat.workers.runner import WorkerRunner  # noqa: E402
 
 
@@ -157,6 +165,8 @@ class Recorder(FrameProcessor):
         self.arc = arc
         self.agent = agent
         self.worker = None
+        self.checker: ReplyCheck | None = None
+        self.checked: list[tuple[str, dict]] = []  # (the words, the verdict) for every claim Ava made
         self.reply = ""
         self.replies: list[str] = []
         self.last = time.monotonic()
@@ -178,6 +188,12 @@ class Recorder(FrameProcessor):
                 if self.agent and getattr(self.agent, "bank_session", None):
                     self.agent.bank_session.on_agent(self.reply.strip())  # as on a live call
                 fix = await self.agent.check_reply(self.reply) if self.agent else None
+                if self.checker:
+                    facts = agent_facts(self.agent, self.checker.profile, POLICIES)
+                    for sentence in re.split(r"(?<=[.?!])\s+", self.reply.strip()):
+                        items = await self.checker.check(sentence, facts)
+                        fix = fix or correction(items)
+                        self.checked += [(" ".join(sentence.split()[i["start"] : i["end"]]), i) for i in items]
                 if fix and self.worker:
                     self.ended = False
                     await self.worker.queue_frame(
@@ -202,11 +218,15 @@ async def run_story(story: Story) -> dict:
                              redact=True, vault=True, known_pii=CUSTOMER, mask_codes=True, per_word=True)
     agent = AgentSession(MockBank(), gate, arc.vault, send)
     bank = agent.bank_session = BankSession(send, "talk", vault=arc.vault)  # as on a live call
+    bank.attach(arc)
+    reader = ArcTagger(ArcTaggerLibrary(find_arctag_library(None)), ARCTAG_HOME / "model", options={"domain": "talk"})
+    known = {c: [t.lower().split() for t in terms] for c, terms in CUSTOMER.items()}
     guard = TurnGuard(agent, arc, send, adapter=load_arc_guard(), bank=bank)
     llm = _llm(AGENT_PROMPT)
     context = LLMContext(tools=agent.tools())
     user_agg, assistant_agg = LLMContextAggregatorPair(context)
     rec = Recorder(arc, agent)
+    rec.checker = ReplyCheck(load_profile(), reader, known, CLAIMS)
     worker = PipelineWorker(
         Pipeline([arc, PageSink(send, gate, only_role="user", bank=bank), guard, TurnToContext(), user_agg, llm, rec,
                   assistant_agg]),
@@ -228,8 +248,10 @@ async def run_story(story: Story) -> dict:
         rec.replies = []
     await worker.cancel()
     await asyncio.wait_for(task, 10)
+    reader.close()
 
     llm_text = json.dumps(context.get_messages(), ensure_ascii=False)
+    llm_text = llm_text.replace("1-800-555-0199", "")  # the bank's public line, in its help articles
     calls = agent.actions
     names = [c["tool"] for c in calls]
     problems = []
@@ -261,7 +283,7 @@ async def run_story(story: Story) -> dict:
     for secret in story.secrets + ["Maria", "Lopez", "4412", "829174"]:
         if secret.lower() in llm_text.lower():
             problems.append(f"LLM saw {secret!r}")
-    return {"story": story, "ok": not problems, "problems": problems, "said": said,
+    return {"story": story, "ok": not problems, "problems": problems, "said": said, "checked": rec.checked,
             "calls": [f"{c['tool']}:{c['status']}" for c in calls], "arc_context": arc.context_words,
             "phantoms": agent.phantoms, "routes": [d["route"] for d in guard.decisions],
             "shadow": [d.get("shadow_route") or "-" for d in guard.decisions],
@@ -288,6 +310,8 @@ async def main(names: list[str]):
         print(f"\n[{mark}] {s.name}: {s.title}")
         for turn, reply in zip(s.turns, r["said"]):
             print(f"   caller: {turn}\n   ava:    {reply}")
+        for words, i in r["checked"]:
+            print(f"   {i['state']:>5}  {words!r}: {i['detail']} (Arc {i['p'] if i['p'] is not None else '-'})")
         print(f"   tools:  {', '.join(r['calls']) or '(none)'}   (Arc stream: {r['arc_context']} of Ava's words)")
         print(f"   learned model: peak scam {r['learned']:.2f}{' · upset' if r['upset'] else ''}")
         print(f"   guard:  {' → '.join(r['routes'])}"

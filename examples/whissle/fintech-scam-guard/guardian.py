@@ -16,6 +16,8 @@ import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from bank.linker import load_profile
+from bank.reply_check import Facts, ReplyCheck
 from loguru import logger
 
 from pipecat.frames.frames import (
@@ -100,7 +102,8 @@ def check_outbound(tagger: ArcTagger, text: str, known: dict[str, list[list[str]
             tokens = words[span["start"] : span["end"]]
             if all(w.strip(".,?!;:").startswith("[") and w.strip(".,?!;:").endswith("]") for w in tokens):
                 continue  # an existing mask, read as PII
-            if checked_mask(span, tokens, act[1]) is None:
+            after = words[span["end"]] if span["end"] < len(words) else ""
+            if checked_mask(span, tokens, act[1], after=after) is None:
                 continue  # the same rules as the live masking: "six" is not an email
             found.append({"type": span["type"], "src": span.get("src", "arc"),
                           "masked": tokens_text(redact_tokens(words, spans, policy, span["start"], span["end"]))})
@@ -111,14 +114,22 @@ def check_outbound(tagger: ArcTagger, text: str, known: dict[str, list[list[str]
 class _ToPage(FrameProcessor):
     """Streams the agent's words and voice to the page."""
 
-    def __init__(self, send: Send, **kwargs):
+    def __init__(self, send: Send, on_done: Callable[[str], Awaitable[None]] | None = None, **kwargs):
         super().__init__(**kwargs)
         self._send = send
+        self._on_done = on_done  # gets the whole answer, once its words are on the page
+        self._text: list[str] = []
+
+    async def _done(self):
+        text, self._text = " ".join(self._text), []
+        if text and self._on_done:
+            await self._on_done(text)
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
         if isinstance(frame, TTSTextFrame):
             # with a TTS service, the text arrives as it is spoken
+            self._text.append(frame.text)
             await self._send({"type": "agent_text", "text": frame.text, "spoken": True})
         elif isinstance(frame, LLMTextFrame):
             await self._send({"type": "agent_text", "text": frame.text})
@@ -129,6 +140,7 @@ class _ToPage(FrameProcessor):
             await self._send({"type": "agent_text_done"})
         elif isinstance(frame, TTSStoppedFrame):
             await self._send({"type": "agent_audio_done"})
+            await self._done()
         elif isinstance(frame, ErrorFrame):
             await self._send({"type": "agent_error", "error": str(frame.error)[:200]})
         await self.push_frame(frame, direction)
@@ -141,6 +153,8 @@ class Guardian:
         self._send = send
         self._scanner = scanner
         self._known = known
+        self._checker = ReplyCheck(load_profile(), scanner, known)
+        self._transfer: dict = {}
         self._llm = llm_provider()
         self._tts_key = os.environ.get("SPEECHMATICS_API_KEY")
         self._worker: PipelineWorker | None = None
@@ -180,7 +194,7 @@ class Guardian:
             procs.append(SpeechmaticsTTSService(
                 api_key=self._tts_key, aiohttp_session=self._session, sample_rate=TTS_RATE,
                 settings=SpeechmaticsTTSService.Settings(voice=os.environ.get("GUARDIAN_VOICE", "sarah"))))
-        procs.append(_ToPage(self._send))
+        procs.append(_ToPage(self._send, self.check_answer))
         self._worker = PipelineWorker(Pipeline(procs), params=PipelineParams(audio_out_sample_rate=TTS_RATE),
                                       idle_timeout_secs=None)
         runner = WorkerRunner(handle_sigint=False)
@@ -203,6 +217,7 @@ class Guardian:
             logger.warning(f"Guardian: request blocked, still has PII: {verdict['found']}")
             await self._send({"type": "agent_blocked", "found": verdict["found"]})
             return
+        self._transfer = transfer
         await self._start()
         if self._llm:
             context = LLMContext(messages=[{"role": "user", "content": request}])
@@ -214,6 +229,21 @@ class Guardian:
             else:
                 await self._send({"type": "agent_text", "text": text})
                 await self._send({"type": "agent_text_done"})
+                await self.check_answer(text)
+
+    async def check_answer(self, text: str):
+        """Arc reads what came back from the cloud model too, and colours what it can check."""
+        facts = Facts(paused=True)
+        try:
+            facts.money.append((float(str(self._transfer.get("amount")).replace(",", "")), "this transfer", False))
+        except ValueError:
+            pass
+        try:
+            items = await self._checker.check(text, facts)
+        except Exception as e:
+            logger.warning(f"Guardian: answer not checked: {e}")
+            return
+        await self._send({"type": "reply_check", "target": "guardian", "items": items})
 
     async def close(self):
         if self._worker:

@@ -51,13 +51,32 @@ class Verification:
     def __init__(self, profile): ...
     def observe(self, link: Link, speaker: str | None, at: float) -> list[dict]  # events that changed
     level -> "none" | "partial" | "verified" | "failed"
-    factors -> [{"id","label","state":"pending|matched|mismatch","at","evidence"}]   # evidence: masked/value-free
+    factors -> [{"id","label","state":"pending|matched|mismatch","at","evidence",   # evidence: masked/value-free
+                 "role":"name|strong|supporting",   # supporting details never verify or fail anyone
+                 "mentioned": bool}]                # right, but said about someone else
     def snapshot(self) -> dict    # the `verify` message body
     def allows(self, scope: str) -> bool   # scope: "general" | "account"
 ```
 Only the customer's own speech verifies (Talk: `user`; Watch: `user` = Maria). A caller
 saying Maria's details proves nothing about the caller: on Watch, details the *caller*
 says are links, never factors.
+
+### `bank/stream.py`
+```python
+class Record:   # everything on file as one list of details; stateless, raw words, local only
+    def read(self, words, prompt=None, new_contact=()) -> list[dict]
+    # [{"id","label","have","need","unit","state":"matching|matched|off","start","end", …link fields}]
+    def links(self, words, items) -> list[Link]   # interim links: full matches, payees, merchants
+```
+Raw words come from `ArcTaggerProcessor`'s `on_raw_words` event (`BankSession.attach(arc)`).
+
+### `bank/reply_check.py`
+```python
+class ReplyCheck:
+    async def check(self, text, facts: Facts) -> list[dict]
+    # [{"start","end","state":"ok|warn|stop","label","detail","kind","p"}]   # p: Arc's span score, or None
+agent_facts(agent, profile, policies) -> Facts   # tool results so far, the record, the policies
+```
 
 ### `bank/rag.py`
 ```python
@@ -81,9 +100,11 @@ class LiveAssist:
 
 | type | body |
 |---|---|
-| `profile` | `{customer:{name, id, segment, member_since, preferred_name, risk_flags, notes}, accounts:[{label,type,currency,balance,last4}], cards:[{brand,kind,last4,status}], payees:[{label,name,relation}], recent:[transactions…], bank:{name,app}}` (local page only) |
+| `profile` | `{customer:{name, id, segment, member_since, preferred_name, risk_flags, notes}, accounts:[{label,type,currency,balance,last4}], cards:[{brand,kind,last4,status}], payees:[{label,name,relation}], recent:[transactions…], details:[{id,value}], bank:{name,app}}` (local page only) |
 | `entities` | `{speaker, final, items:[Link…]}`; `start`/`end` are Arc stream word positions, matching `tags.tokens[i].start/end` |
 | `verify` | `Verification.snapshot()`: `{level, factors:[…], unlocks:["account"…], said_by_caller:[…]}` |
+| `verify_live` | `{speaker, items:[{id,label,have,need,unit,state}]}` while a sentence is open; empty when it closes (local page only) |
+| `reply_check` | `{target:"ava"\|"guardian", items:[{start,end,state,label,detail,kind,p}]}`; for Ava, `start`/`end` count the words of `live_agent_text` this call (local page only) |
 | `assist` | `LiveAssist(profile, screen).observe(...)`: `{speaker, screen, turn, now:{intent,act,emotion,valence: {tag,label,p,on,clear}}, topic, topic_label, topic_why:[…], trend:{summary, signals:[{id,text,why}], valence_neg:[…]}, suggestions:[{id,text,text_llm,why,priority}] (≤3), ms}`. `label` is null unless Arc's `on` is set or the tag is the clear top; `p` always present. Topics: lost_card, dispute, transfer, fees_limits, contact_change, scam_report, crisis, balance (balance and activity), other. Only `text` may quote a link `display`; `text_llm` and `why` are value-free. |
 | `rag` | `{query_masked, intent, hits:[Hit…], gated: "verify the caller to open account documents" \| null}`. A locked account hit has `snippet: ""` (title only) until verified. |
 

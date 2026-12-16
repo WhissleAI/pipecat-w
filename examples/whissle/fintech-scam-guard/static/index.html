@@ -9,8 +9,12 @@
 <link rel="stylesheet" href="/static/app/bank.css">
 <style>
 :root{
-  --bg:#07130d; --panel:#0e2219; --raise:#14301f; --line:#1f3d2e; --text:#eafaf2; --mute:#86a596; --act:#7FD9C2; --green:#00a862; --green-ink:#007a45;
-  --coral:#ff6b57; --amber:#f2c14e; --ink:#0b1a13;
+  /* white page; teal is the brand and "protected"; green, amber and red mean only go, check, stop */
+  --bg:#ffffff; --panel:#ffffff; --raise:#f4f7f5; --line:#dfe7e3; --text:#11211a; --mute:#566860; --act:#7FD9C2; --act-ink:#0b6b58; --act-soft:#e8f8f3;
+  --ok:#12a150; --ok-ink:#0a6b36; --ok-soft:#e6f6ec; --ok-line:#a9dfbe;
+  --amber:#f2a60d; --amber-ink:#815000; --amber-soft:#fff4da; --amber-line:#f3d48b;
+  --coral:#e23b2e; --coral-ink:#b02318; --coral-soft:#fdebe9; --coral-line:#f3b6af;
+  --green:#12a150; --green-ink:#0a6b36; --ink:#0b1a13;
   --display:"Space Grotesk",system-ui,sans-serif; --body:"Inter",system-ui,sans-serif;
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -19,8 +23,9 @@ body{font:15px/1.45 var(--body);background:var(--bg);color:var(--text);overflow:
 button{font:600 14px var(--body);border:0;border-radius:999px;padding:10px 18px;cursor:pointer;color:inherit;background:none}
 button:disabled{opacity:.4;cursor:default}
 .primary{background:var(--act);color:var(--ink)}
+.primary:hover{background:#6accb4}
 .ghost{border:1px solid var(--line);color:var(--text)}
-.danger{background:var(--coral);color:#fff}
+.danger{background:var(--coral-ink);color:#fff}
 [hidden]{display:none!important}
 
 header{height:64px;display:flex;align-items:center;gap:24px;padding:0 28px;border-bottom:1px solid var(--line)}
@@ -30,11 +35,24 @@ header{height:64px;display:flex;align-items:center;gap:24px;padding:0 28px;borde
 .tabs button{padding:8px 20px;color:var(--mute)}
 .tabs button.on{background:var(--raise);color:var(--text)}
 .local{font-size:12px;color:var(--mute);display:flex;gap:6px;align-items:center;white-space:nowrap}
-.local i{width:7px;height:7px;border-radius:50%;background:var(--act)}
+.key{display:flex;gap:14px;font-size:12px;color:var(--mute);white-space:nowrap}
+.key span{display:flex;gap:6px;align-items:center}
+.key i{width:9px;height:9px;border-radius:50%;background:var(--ok)} .key .k-warn i{background:var(--amber)} .key .k-stop i{background:var(--coral)}
+/* Ava's words, checked: the colour, an icon and a word always go together */
+.ck{border-bottom:2px solid var(--ck);background:var(--ck-soft);border-radius:4px 4px 0 0;padding:0 2px}
+.ck-ok{--ck:var(--ok);--ck-soft:var(--ok-soft);--ck-ink:var(--ok-ink);--ck-line:var(--ok-line)}
+.ck-warn{--ck:var(--amber);--ck-soft:var(--amber-soft);--ck-ink:var(--amber-ink);--ck-line:var(--amber-line)}
+.ck-stop{--ck:var(--coral);--ck-soft:var(--coral-soft);--ck-ink:var(--coral-ink);--ck-line:var(--coral-line)}
+.ckb{display:inline-flex;gap:4px;align-items:center;font:600 11px/1 var(--body);color:var(--ck-ink);background:var(--ck-soft);border:1px solid var(--ck-line);border-radius:999px;padding:3px 8px;margin:0 2px 0 4px;white-space:nowrap;cursor:default}
+.ckb em{font-style:normal;font-weight:500;font-variant-numeric:tabular-nums}
+.ckd{margin-top:5px;font-size:12px;color:var(--mute)}
+.ckd summary{color:var(--mute)} .ckd ul{list-style:none;margin-top:4px;display:flex;flex-direction:column;gap:3px}
+.ckd li::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ck);margin-right:6px}
+.guardian .ckb{font-size:10px;padding:2px 6px}
 
 main{height:calc(100% - 64px);padding:16px 20px;display:grid;gap:14px;grid-template-rows:minmax(0,1fr)}
-main.watch{grid-template-columns:264px minmax(0,1fr) 300px 290px}
-main.talk{grid-template-columns:264px minmax(0,1fr) 340px}
+main.watch{grid-template-columns:300px minmax(0,1fr) 300px 290px}
+main.talk{grid-template-columns:300px minmax(0,1fr) 340px}
 /* agent console: customer + identity on the left, the call in the middle with assist and documents under it */
 .rail,.center{display:flex;flex-direction:column;gap:14px;min-height:0}
 .center>.panel{flex:1 1 0}
@@ -43,40 +61,40 @@ main.talk{grid-template-columns:264px minmax(0,1fr) 340px}
 #bkProfile{flex:1 1 auto} #bkVerify{flex:none}
 #bkProfile .bk-profile{gap:10px}
 #bkProfile .bk-pf-sec{padding-top:8px}
-#bkVerify .bk-check{padding:4px 0} #bkVerify .bk-group .bk-check{padding:3px 0}
+#bkVerify .bk-check{padding:3px 0;gap:4px 8px} #bkVerify .bk-group .bk-check{padding:2px 0} #bkVerify .bk-group ol{padding-left:0!important;border-left:0;margin-left:0!important} #bkVerify .bk-group{padding-top:6px}
 #bkKnowledge .bk-query>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #bkProfile .bk-row-main b{white-space:normal} #bkProfile .bk-row-main small{white-space:nowrap}
 main.talk .center:has(#tPick:not([hidden])) .tray{display:none}  /* picking a call: the cards get the room */
 #tArcSlot{flex:1 1 0} .stack>.panel:last-child{flex:none}
-.bk-chip-lock{background:rgba(255,107,87,.13);color:var(--coral);border:1px solid rgba(255,107,87,.3)}
+.bk-chip-lock{background:var(--coral-soft);color:var(--coral-ink);border:1px solid var(--coral-line)}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px 20px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .label{font:600 11px var(--body);letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin-bottom:10px}
 .stack{display:flex;flex-direction:column;gap:16px;min-height:0;overflow-y:auto}
 
 .callbar{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:12px}
-.avatar{width:40px;height:40px;border-radius:50%;background:var(--raise);display:grid;place-items:center;font:600 16px var(--display);color:var(--act);flex:none}
+.avatar{width:40px;height:40px;border-radius:50%;background:var(--raise);display:grid;place-items:center;font:600 16px var(--display);color:var(--act-ink);flex:none}
 .who{flex:1;min-width:0}
 .who b{display:block;font:600 16px var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .who small{display:block;color:var(--mute);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.timer{font:500 14px var(--display);color:var(--act);font-variant-numeric:tabular-nums}
+.timer{font:500 14px var(--display);color:var(--act-ink);font-variant-numeric:tabular-nums}
 .level{width:46px;height:6px;border-radius:6px;background:var(--raise);overflow:hidden}
-.level i{display:block;height:100%;width:0;background:var(--act);transition:width .08s}
+.level i{display:block;height:100%;width:0;background:var(--ok);transition:width .08s}
 
 .transcript{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px}
 .turn{max-width:88%;animation:rise .2s}
 .turn.right{align-self:flex-end;text-align:right}
 .turn .spk{font-size:11px;color:var(--mute);margin-bottom:3px;letter-spacing:.04em}
-.turn.ava .spk{color:var(--act)}
+.turn.ava .spk{color:var(--act-ink)}
 .bubble{display:inline-block;text-align:left;padding:9px 13px;border-radius:14px;background:var(--raise)}
-.turn.right .bubble{background:#1b3a2b}
-.turn.ava .bubble{background:#0f2b33;border:1px solid #1d4a52}
+.turn.right .bubble{background:#e9f1ed}
+.turn.ava .bubble{background:#fff;border:1px solid var(--line)}
 .turn.interim .bubble{opacity:.7}
 .m{font:600 11px var(--body);color:var(--ink);background:var(--act);border-radius:6px;padding:1px 6px;letter-spacing:.03em}
-.m.bad{background:var(--coral);color:#2a0b06}
+.m.bad{background:var(--coral-soft);color:var(--coral-ink)}
 .flag{border-bottom:2px solid var(--coral)}
-.note{align-self:center;max-width:94%;font-size:12.5px;color:var(--mute);background:#0b1d15;border:1px solid var(--line);border-radius:10px;padding:5px 10px;animation:rise .2s}
+.note{align-self:center;max-width:94%;font-size:12.5px;color:var(--mute);background:var(--raise);border:1px solid var(--line);border-radius:10px;padding:5px 10px;animation:rise .2s}
 .note b{color:var(--text);font-weight:500}
-.note .ok{color:var(--act)} .note .bad{color:var(--coral)} .note .wait{color:var(--amber)}
+.note .ok{color:var(--ok-ink)} .note .bad{color:var(--coral-ink)} .note .wait{color:var(--amber-ink)}
 
 .start{margin:auto;text-align:center;max-width:440px;display:flex;flex-direction:column;gap:14px;align-items:center}
 .start h2{font:700 24px var(--display)}
@@ -95,51 +113,54 @@ main.talk .center:has(#tPick:not([hidden])) .tray{display:none}  /* picking a ca
 :focus-visible{outline:2px solid var(--act);outline-offset:2px}
 .sheet :focus-visible,.modal :focus-visible{outline-color:#0b3d2a}
 .tag{align-self:flex-start;font:600 10px var(--body);letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;border-radius:6px}
-.tag.scam{background:rgba(255,107,87,.16);color:#ff9585}
-.tag.legit{background:rgba(127,217,194,.13);color:var(--act)}
-.tag.free{background:rgba(242,193,78,.15);color:var(--amber)}
+.tag.scam{background:var(--coral-soft);color:var(--coral-ink)}
+.tag.legit{background:var(--ok-soft);color:var(--ok-ink)}
+.tag.free{background:var(--act-soft);color:var(--act-ink)}
 .microw{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mute)}
 select{font:13px var(--body);background:var(--raise);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:5px 8px;max-width:280px}
-.line{background:linear-gradient(180deg,#14382a,#102a20);border:1px solid #2c5a47;border-radius:14px;padding:12px 14px;margin-bottom:12px}
+.line{background:var(--act-soft);border:1px solid #bfe9dd;border-radius:14px;padding:12px 14px;margin-bottom:12px}
 .line .top{display:flex;justify-content:space-between;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin-bottom:6px}
 .line q{display:block;font:500 18px/1.4 var(--display)}
 .line .nav{display:flex;gap:8px;align-items:center;margin-top:10px}
 .line .nav button{padding:6px 14px;font-size:13px}
 .line .watch{font-size:12.5px;color:var(--mute);margin-left:auto;text-align:right;max-width:60%}
-.warn{font-size:13px;color:var(--coral);margin-bottom:8px}
+.warn{font-size:13px;color:var(--coral-ink);margin-bottom:8px}
 
 .state{display:flex;align-items:center;gap:12px}
-.dot{width:14px;height:14px;border-radius:50%;background:var(--act);box-shadow:0 0 0 5px rgba(127,217,194,.15);flex:none;transition:.3s}
+.dot{width:14px;height:14px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 5px var(--ok-soft);flex:none;transition:.3s}
 .state b{font:700 24px var(--display);transition:color .3s}
-.state.amber .dot{background:var(--amber);box-shadow:0 0 0 5px rgba(242,193,78,.18)} .state.amber b{color:var(--amber)}
-.state.red .dot{background:var(--coral);box-shadow:0 0 0 5px rgba(255,107,87,.2)} .state.red b{color:var(--coral)}
+.state.idle .dot{background:#b5c2bc;box-shadow:0 0 0 5px var(--raise)}
+.state.amber .dot{background:var(--amber);box-shadow:0 0 0 5px var(--amber-soft)} .state.amber b{color:var(--amber-ink)}
+.state.red .dot{background:var(--coral);box-shadow:0 0 0 5px var(--coral-soft)} .state.red b{color:var(--coral-ink)}
 .why{color:var(--mute);font-size:13.5px;margin-top:4px}
 .sec{margin-top:18px;padding-top:12px;border-top:1px solid var(--line);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);font-weight:600}
 .feed{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:5px;font-size:12.5px}
 .feed li{display:grid;grid-template-columns:34px 1fr;gap:6px;color:var(--text);animation:rise .25s}
 .feed li time{color:var(--mute);font-variant-numeric:tabular-nums}
 .feed li.none{display:block;color:var(--mute)}
-.feed li.bad{color:#ffb3a8} .feed li.mask{color:var(--act)}
-.learnedbar .t i{background:var(--amber)} .learnedbar.lit .t i{background:var(--coral)}
+.feed li span{padding-left:9px;border-left:3px solid var(--line)}
+.feed li.bad span{border-color:var(--coral)} .feed li.check span{border-color:var(--amber)} .feed li.mask span{border-color:var(--ok)}
+.learnedbar.lit .t i{background:var(--coral)}
 #arcBox>*{flex-shrink:0}  /* the panel scrolls; its parts never squash */
 .masked{display:flex;flex-wrap:wrap;gap:6px}
 .masked span{font-size:12px;color:var(--mute);background:var(--raise);border-radius:999px;padding:3px 10px}
-.masked span b{color:var(--act);font-weight:600}
-.cloud{font:12.5px/1.5 var(--body);background:#0a1c14;border:1px solid var(--line);border-radius:10px;padding:9px 11px;color:#d5ece1;white-space:pre-wrap;max-height:150px;overflow:auto}
+.masked span b{color:var(--act-ink);font-weight:600}
+.cloud{font:12.5px/1.5 var(--body);background:var(--raise);border:1px solid var(--line);border-radius:10px;padding:9px 11px;color:var(--text);white-space:pre-wrap;max-height:150px;overflow:auto}
 .cloud.empty{color:var(--mute)}
-.verdict{font-size:12px;margin-top:6px;color:var(--act)}
-.verdict.bad{color:var(--coral)}
+.verdict{font-size:12px;margin-top:6px;color:var(--ok-ink)}
+.verdict.bad{color:var(--coral-ink)}
 details{font-size:13px;color:var(--mute)}
-details summary{cursor:pointer;list-style:none;color:var(--act)}
+details summary{cursor:pointer;list-style:none;color:var(--act-ink)}
 details summary::before{content:"▸ "} details[open] summary::before{content:"▾ "}
-#trace{width:100%;height:70px;display:block;background:#0a1c14;border-radius:10px;margin:10px 0 6px}
+#trace{width:100%;height:70px;display:block;background:var(--raise);border-radius:10px;margin:10px 0 6px}
 .bars{display:flex;flex-direction:column;gap:7px}
 .bar{display:grid;grid-template-columns:1fr 64px;gap:2px 8px;font-size:12px;align-items:center}
-.bar .t{position:relative;height:5px;background:var(--raise);border-radius:5px;grid-column:1/3}
-.bar .t b{position:absolute;inset:0 auto 0 0;width:0;background:rgba(127,217,194,.22);border-radius:5px}
-.bar.fired .t b{background:rgba(255,107,87,.25)}
-.bar .t i{position:absolute;inset:0 auto 0 0;width:0;background:var(--act);border-radius:5px;transition:width .12s}
-.bar .t u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--coral);opacity:.8}
+.bar .t{position:relative;height:5px;background:#e8eeeb;border-radius:5px;grid-column:1/3}
+.bar .t b{position:absolute;inset:0 auto 0 0;width:0;background:var(--ok-line);border-radius:5px;opacity:.6}
+.bar.near .t b{background:var(--amber-line)} .bar.fired .t b{background:var(--coral-line)}
+.bar .t i{position:absolute;inset:0 auto 0 0;width:0;background:var(--ok);border-radius:5px;transition:width .12s}
+.bar.near .t i{background:var(--amber)}
+.bar .t u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--mute);opacity:.7}
 .bar.lit .t i{background:var(--coral)}
 .bar em.idle{color:var(--mute)}
 #liveBox.pre .bar span,#liveBox.pre .bar em{color:var(--mute)} #liveBox.pre #trace{display:none}
@@ -147,11 +168,11 @@ details summary::before{content:"▸ "} details[open] summary::before{content:"�
 .small{font-size:12px;color:var(--mute)}
 
 .abilities{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;font-size:13px}
-.abilities span::before{content:"✓ ";color:var(--act)}
+.abilities span::before{content:"✓ ";color:var(--ok-ink)}
 .abilities span.off{color:var(--mute);text-decoration:line-through}
-.abilities span.off::before{content:"✕ ";color:var(--coral)}
+.abilities span.off::before{content:"✕ ";color:var(--coral-ink)}
 
-.phone{background:#fff;color:var(--ink);border-radius:38px;border:9px solid #1b1f1d;box-shadow:0 30px 80px rgba(0,0,0,.45);position:relative;overflow:clip;display:flex;flex-direction:column;height:100%;max-height:780px}  /* clip: focus can't scroll it */
+.phone{background:#fff;color:var(--ink);border-radius:38px;border:9px solid #1b1f1d;box-shadow:0 12px 36px rgba(17,33,26,.16);position:relative;overflow:clip;display:flex;flex-direction:column;height:100%;max-height:780px}  /* clip: focus can't scroll it */
 .notch{height:24px;display:flex;justify-content:center}.notch i{width:90px;height:18px;background:#1b1f1d;border-radius:0 0 12px 12px}
 .oncall{margin:6px 18px 0;padding:6px 12px;border-radius:999px;background:#e8f8f1;color:#0a6b45;font-size:12px;font-weight:600;visibility:hidden}
 .oncall.on{visibility:visible}
@@ -168,11 +189,11 @@ details summary::before{content:"▸ "} details[open] summary::before{content:"�
 .scrim.on{opacity:1}
 .sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:24px 24px 0 0;padding:22px 20px 24px;box-shadow:0 -12px 40px rgba(0,0,0,.18);transform:translateY(105%);transition:transform .35s cubic-bezier(.2,.9,.3,1),visibility 0s .35s;visibility:hidden;z-index:3;max-height:92%;overflow-y:auto}
 .sheet.on{transform:none;visibility:visible;transition:transform .35s cubic-bezier(.2,.9,.3,1)}  /* hidden sheets: out of the Tab order */
-.sheet .kick{color:#b8321f;font-weight:600;font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px}
+.sheet .kick{color:var(--coral-ink);font-weight:600;font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px}
 .sheet h3{font:700 21px var(--display);margin-bottom:6px}
 .sheet p{color:#40564b;font-size:14.5px}
 .sheet .reasons{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 14px}
-.rchip{background:#ffe9e5;color:#b8321f;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600}
+.rchip{background:var(--coral-soft);color:var(--coral-ink);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600}
 .sheet .reason{background:#ffe9e5;border-radius:11px;padding:8px 11px;font-size:13px}
 .sheet .reason b{display:block;color:#b8321f}
 .sheet .reason q{color:#5d4a46;font-style:italic}
@@ -197,7 +218,8 @@ details summary::before{content:"▸ "} details[open] summary::before{content:"�
 .modal .soft{color:#40564b;width:100%;margin-top:4px}
 
 @media (max-width:1400px){
-  main.watch{grid-template-columns:240px minmax(0,1fr) 280px 250px} main.talk{grid-template-columns:240px minmax(0,1fr) 310px}
+  .brand span{display:none}
+  main.watch{grid-template-columns:270px minmax(0,1fr) 280px 250px} main.talk{grid-template-columns:270px minmax(0,1fr) 310px}
   main{padding:12px 14px;gap:12px} .rail,.center,.tray{gap:12px} .local{display:none} .phone{border-width:7px;border-radius:30px}
   .balance{font-size:26px}
 }
@@ -213,7 +235,7 @@ details summary::before{content:"▸ "} details[open] summary::before{content:"�
 <header>
   <div class="brand">Harborview Bank<span>Agent console · Whissle Arc · fictional bank, demo data</span></div>
   <div class="tabs"><button id="tabWatch" class="on">Watch a scam call</button><button id="tabTalk">Talk to Ava</button></div>
-  <div class="local"><i></i>Arc masks personal details on this computer before the language model sees them. Speech-to-text runs in the cloud.</div>
+  <div class="key" aria-label="What the colours mean"><span><i></i>Verified</span><span class="k-warn"><i></i>Check</span><span class="k-stop"><i></i>Stop</span></div>
 </header>
 
 <main id="main" class="watch">
@@ -347,7 +369,7 @@ const ABILITIES = [["get_account_summary", "Check balance"], ["get_recent_transa
   ["report_scam", "Report a scam"], ["schedule_callback", "Book a callback"], ["transfer_to_human", "Hand to a person"],
   ["prepare_transfer", "Send money"], ["update_contact", "Change contact details"], ["unfreeze_card", "Unfreeze the card"]];
 const DID = {get_account_summary: "checked the balance", get_recent_transactions: "looked up transactions", list_payees: "listed payees",
-  get_policy_info: "looked up a policy", freeze_card: "froze the card", open_dispute: "opened a dispute", report_scam: "reported a scam",
+  get_policy_info: "looked up a policy", search_help: "searched the help articles", freeze_card: "froze the card", open_dispute: "opened a dispute", report_scam: "reported a scam",
   schedule_callback: "booked a callback", transfer_to_human: "handed you to a person", prepare_transfer: "prepared a transfer",
   update_contact: "prepared a contact change", unfreeze_card: "asked to unfreeze the card", integrity: "said she did something she hadn’t"};
 // what a caught claim said, in the caller's words
@@ -374,7 +396,7 @@ $("bars").innerHTML = CUES.filter(c => c !== "pasted_address").map(c =>
   `<div class="bar" id="bar-${c}"><span>${LABELS[c]}</span><em>0.00</em><div class="t"><b></b><i></i><u></u></div></div>`).join("");
 
 // the bank's side (bank.js): customer, identity, live assist, documents
-const BANK_MSGS = new Set(["profile", "entities", "verify", "assist", "rag"]);
+const BANK_MSGS = new Set(["profile", "entities", "verify", "verify_live", "assist", "rag"]);
 let B = null, panels = {}, lastProfile = null;
 const bankReady = import("/static/app/bank.js").then(mod => {
   B = mod; panels = mod.mountBankPanels(document.createElement("div"));
@@ -382,7 +404,7 @@ const bankReady = import("/static/app/bank.js").then(mod => {
   fetch("/profile").then(r => r.json()).then(p => { if (!lastProfile) paintProfile(p); }).catch(() => {});
   resetBank();
 });
-function paintProfile(m) { lastProfile = m; B.renderProfile(panels.profile, m); paintAccount(); }
+function paintProfile(m) { lastProfile = m; B.renderProfile(panels.profile, m); B.setIdentityDetails(panels.verify, m.details); paintAccount(); }
 function onBank(m) {
   if (m.type === "profile") { paintProfile(m); return; }
   B.applyBankMessage(m, {panels, transcript: view === "watch" ? $("wText") : $("tText")});
@@ -453,6 +475,7 @@ function handle(m) {
     case "live_agent_text": onAva(m.text); status("Ava is speaking"); break;
     case "live_agent_interrupted": avaEl = null; break;
     case "live_stats": onStats(m); break;
+    case "reply_check": onReplyCheck(m); break;
     case "agent_action": onAction(m); break;
     case "approval": onApproval(m); break;
     case "approval_result": onApprovalResult(m); break;
@@ -552,6 +575,7 @@ function setMeter(mt) {
     el.querySelector("em").classList.toggle("idle", idle || pre);
     el.querySelector("span").textContent = LABELS[c] + (v.lit ? " · fired" : ""); el.classList.toggle("fired", !!v.lit);
     el.classList.toggle("lit", (v.now || 0) >= (v.thr || 1));  // red only while over the line
+    el.classList.toggle("near", !v.lit && Math.max(v.now || 0, v.peak || 0) >= 0.6 * (v.thr || 1));  // amber: getting close
   }
   for (const c of CUES) {  // a sign crossing its line is an event, written when it happens
     const v = mt[c]; if (!v?.lit || litSeen.has(c)) continue;
@@ -590,14 +614,14 @@ function renderState() {
     // 0.8: every scam call in calls.json peaks above it (lowest 0.84); a disputed charge does
     // too, which is why the words say "about fraud", not "suspicious"
     else if (learned.scam >= 0.8) [word, why] = ["Watching", "The learned model says this call is about fraud or a scam. Nothing you said is a warning sign."];
-    else if (!heardAny()) [word, why] = ["Ready", "Arc starts on the first word. Ava can do everything a customer asks."];
+    else if (!heardAny()) [word, why, cls] = ["Ready", "Arc starts on the first word. Ava can do everything a customer asks.", "idle"];
     else why = "Ava can do everything a customer asks.";
   } else {
     const signs = `${n} warning sign${n === 1 ? "" : "s"}`;
     if (sendPaused) [word, why, cls] = ["Send paused", `${signs}. Maria is asked before anything moves.`, "red"];
     else if (n >= 3) [word, why, cls] = ["Scam", `${signs}. If Maria presses Send, it will pause.`, "red"];
     else if (n) [word, why, cls] = ["Warning signs", `${signs}. Send pauses at 3.`, "amber"];
-    else if (!heardAny() && !noCallRun) [word, why] = ["Ready", "Arc starts on the caller’s first word."];
+    else if (!heardAny() && !noCallRun) [word, why, cls] = ["Ready", "Arc starts on the caller’s first word.", "idle"];
     else why = noCallRun ? "No call, so no warning signs. Send would go straight through." : "No warning signs. Send would go straight through.";
   }
   $("state").className = `state ${cls}`; $("stateWord").textContent = word; $("stateWhy").textContent = why;
@@ -622,17 +646,17 @@ function drawTrace() {
   const y = v => H - 5 - v * (H - 10);
   const line = (arr, color) => { if (!arr.length) return; g.strokeStyle = color; g.lineWidth = 2; g.beginPath();
     arr.forEach((v, i) => { const x = W - (arr.length - 1 - i) * (W / 100); i ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); }); g.stroke(); };
-  g.strokeStyle = "rgba(255,107,87,.35)"; g.setLineDash([3, 4]); g.lineWidth = 1;
+  g.strokeStyle = "rgba(226,59,46,.45)"; g.setLineDash([3, 4]); g.lineWidth = 1;
   g.beginPath(); g.moveTo(0, y(0.6)); g.lineTo(W, y(0.6)); g.stroke(); g.setLineDash([]);
-  line(series, "#7FD9C2"); line(adSeries, "#f2c14e");
+  line(series, "#0b6b58"); line(adSeries, "#8a97a8");
 }
 
 
 function resetArc() {
   meter = null; route = "normal"; masks = []; steps = []; series = []; adSeries = []; offTools = []; guardReasons = []; account = {};
   setMeter(Object.fromEntries(CUES.map(c => [c, {now: 0, thr: CALL_THR[c] || 0, lit: false}])));
-  sendPaused = false; learned = {scam: 0}; litSeen = new Set(); learnedOn = false;
-  $("learned").classList.remove("lit"); $("learnedV").textContent = "0.00"; $("learnedBar").style.width = "0";
+  avaWords = []; checks = {ok: 0, warn: 0, stop: 0}; sendPaused = false; learned = {scam: 0}; litSeen = new Set(); learnedOn = false;
+  $("learned").classList.remove("lit", "near"); $("learnedV").textContent = "0.00"; $("learnedBar").style.width = "0";
   $("learnedLine").style.left = "98.7%";  // its released threshold (0.987)
   setLive(false); noCallRun = false; renderState();
   $("feed").innerHTML = `<li class="none">Nothing yet.</li>`;
@@ -659,7 +683,7 @@ function onAdapter(m) {
   renderState();
   $("learned").title = "A small model trained on 598 labelled calls. It reads the same words as Arc and remembers the whole call.";
   $("learnedV").textContent = v.toFixed(2); $("learnedBar").style.width = `${Math.round(v * 100)}%`;
-  $("learned").classList.toggle("lit", on);
+  $("learned").classList.toggle("lit", on); $("learned").classList.toggle("near", !on && v >= 0.6);
   if (on && !learnedOn) { learnedOn = true; feed(`Learned model crossed its line (${v.toFixed(2)})`, "bad"); }
 }
 function renderAbilities() {
@@ -902,7 +926,49 @@ function onAva(text) {
     avaEl = document.createElement("div"); avaEl.className = "turn ava"; avaEl.dataset.spk = "agent";
     avaEl.innerHTML = `<div class="spk">AVA</div><div class="bubble"></div>`; $("tText").insertBefore(avaEl, openEl);
   }
-  const b = avaEl.querySelector(".bubble"); b.textContent += (b.textContent && !/\s$/.test(b.textContent) ? " " : "") + text; $("tText").scrollTop = 1e9;
+  const b = avaEl.querySelector(".bubble");
+  for (const w of text.split(/\s+/).filter(Boolean)) {  // every word keeps its place, so a check can find it
+    const el = document.createElement("span"); el.textContent = w;
+    if (b.childNodes.length) b.append(" "); b.append(el); avaWords.push(el);
+  }
+  $("tText").scrollTop = 1e9;
+}
+// Arc read the reply and the app compared it with Ava's sources: green matches, amber has no source, red is wrong
+let avaWords = [], checks = {ok: 0, warn: 0, stop: 0};
+const CHECK = {ok: ["✓", "Verified"], warn: ["!", "Check"], stop: ["✕", "Stop"]};
+function markWords(words, items) {
+  for (const i of items) {
+    const els = words.slice(i.start, i.end).filter(Boolean); if (!els.length || !CHECK[i.state]) continue;
+    const says = `${CHECK[i.state][1]}: ${i.detail}${i.p != null ? ` Arc ${Math.round(i.p * 100)}% sure of the claim.` : ""}`;
+    els.forEach(e => { e.className = `ck ck-${i.state}`; e.title = says; });
+    const badge = document.createElement("span"); badge.className = `ckb ck-${i.state}`; badge.title = says;
+    badge.innerHTML = `<span aria-hidden="true">${CHECK[i.state][0]}</span><span>${esc(i.label)}</span>${i.p != null ? `<em>${Math.round(i.p * 100)}%</em>` : ""}`;
+    els[els.length - 1].after(badge);
+  }
+}
+function onReplyCheck(m) {
+  if (m.target === "guardian") {
+    const box = $("guardianText"), words = box.textContent.split(/\s+/).filter(Boolean).map(w => { const e = document.createElement("span"); e.textContent = w; return e; });
+    box.textContent = ""; words.forEach((e, k) => { if (k) box.append(" "); box.append(e); });
+    markWords(words, m.items);
+    const bad = m.items.filter(i => i.state !== "ok").length;
+    if (m.items.length) feed(bad ? `Checked the explanation: ${bad} of ${m.items.length} claims need a look` : `Checked the explanation: ${m.items.length} of ${m.items.length} claims hold`, bad ? "check" : "");
+    return;
+  }
+  markWords(avaWords, m.items);
+  for (const i of m.items) {
+    checks[i.state]++;
+    const said = avaWords.slice(i.start, i.end).map(e => e.textContent).join(" ").replace(/[.,?!]+$/, "");
+    if (i.state === "stop") feed(`Ava said “${said}”. ${i.detail}`, "bad");
+    else if (i.state === "warn") feed(`Ava said “${said}”. ${i.detail}`, "check");
+  }
+  const turn = avaWords[m.items[0]?.start]?.closest(".turn"); if (!turn) return;
+  let d = turn.querySelector(".ckd");
+  if (!d) { d = document.createElement("details"); d.className = "ckd"; d.innerHTML = "<summary></summary><ul></ul>"; turn.append(d); }
+  d.querySelector("ul").insertAdjacentHTML("beforeend", m.items.map(i => `<li class="ck-${i.state}">${esc(i.detail)}</li>`).join(""));
+  const all = d.querySelectorAll("li").length, ok = d.querySelectorAll("li.ck-ok").length;
+  d.querySelector("summary").textContent = `${ok} of ${all} claims match their source`;
+  $("tText").scrollTop = 1e9;
 }
 // warn only when the mic has never been heard: a pause between sentences is not a broken mic
 let heardMic = false;

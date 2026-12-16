@@ -342,6 +342,18 @@ class TestArcTaggerProcessor(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(checked_mask(card, ["zero", "x7", "a."], "[CARD]"))
         self.assertEqual(checked_mask(card, ["4", "4", "1", "2"], "[CARD]"), "[CARD]")
 
+    def test_an_amount_is_not_a_name_or_an_address(self):
+        from pipecat.services.whissle.arc_tagger import checked_mask
+
+        for kind in ("private_name", "street_address"):
+            span = {"type": f"safety.pii.{kind}", "start": 0, "end": 1}
+            self.assertIsNone(checked_mask(span, ["fifty"], "[X]", after="dollars"))
+            self.assertIsNone(checked_mask(span, ["$50"], "[X]"))
+            self.assertIsNone(checked_mask(span, ["two", "hundred", "dollars."], "[X]"))
+            self.assertEqual(checked_mask(span, ["fifty"], "[X]"), "[X]")  # no unit: could be a house number
+            self.assertEqual(checked_mask(span, ["88", "Alder", "Street"], "[X]", after="dollars"), "[X]")
+            self.assertEqual(checked_mask({**span, "src": "known"}, ["$50"], "[X]"), "[X]")
+
     def test_a_mask_must_fit_its_words(self):
         from pipecat.services.whissle.arc_tagger import REDACTION_CATEGORIES
 

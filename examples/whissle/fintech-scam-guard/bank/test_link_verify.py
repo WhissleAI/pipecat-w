@@ -215,7 +215,7 @@ def test_customer_verifies_with_name_and_three_second_factors(arc, profile):
     assert v.level == "verified"  # name + dob from the first line
     run(v, lines[1:], profile)
     snap = v.snapshot()
-    assert {f["id"]: f["state"] for f in snap["factors"]} == {
+    assert {f["id"]: f["state"] for f in snap["factors"] if f["role"] != "supporting"} == {
         "name": "matched",
         "dob": "matched",
         "card_last4": "matched",
@@ -474,8 +474,9 @@ def test_a_link_without_its_turn_never_verifies(profile):
         "score": 1,
     }
     v = Verification(profile)
-    assert v.observe(link_span(span, None, profile, "user"), "user", 0.0) == []
-    assert v.observe(link_update([span], None, profile, "user")[0], "user", 0.0) == []
+    v.observe(link_span(span, None, profile, "user"), "user", 0.0)
+    v.observe(link_update([span], None, profile, "user")[0], "user", 0.0)
+    assert all(f["state"] == "pending" for f in v.factors)
     assert v.level == "none"
 
 
