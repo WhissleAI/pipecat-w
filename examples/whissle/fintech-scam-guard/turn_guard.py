@@ -65,7 +65,8 @@ class AdapterStepper:
             del self._snapshots[k]  # revised words, and states too old to roll back to
         steps = []
         for j, r in enumerate(readouts):
-            out = self.adapter.step(r, r["index"], speaker, final and j == len(readouts) - 1)
+            end = final and j == len(readouts) - 1
+            out = self.adapter.step(r.get("word", ""), r, r["index"], speaker, end)  # masked word
             self._snapshots[r["index"]] = self.adapter.snapshot()
             steps.append(
                 {
@@ -91,31 +92,19 @@ def adapter_released(guard) -> bool:
 def load_arc_guard():
     """The learned scam model, or None (the graph then goes by the caller's story alone).
 
-    It is Arc Tagger's ``variants/bank-calls`` (needs onnxruntime), or an unpackaged training
-    folder when ``ARC_GUARD_DIR`` names one.
+    It is Arc Tagger's ``variants/bank-calls``, and needs onnxruntime.
     """
     home = Path(os.environ.get("ARCTAG_HOME", Path(__file__).parent / "arc-tagger-c"))
     variant = home / "variants" / "bank-calls"
-    trained = os.environ.get("ARC_GUARD_DIR")
-    code, model = (
-        (Path(trained) / "runtime", Path(trained) / "artifacts")
-        if trained
-        else (variant, variant / "model")
-    )
-    if not code.exists() or not model.exists():
+    if not (variant / "model").exists():
         return None
-    if str(code) not in sys.path:
-        sys.path.insert(0, str(code))
+    if str(variant) not in sys.path:
+        sys.path.insert(0, str(variant))
     try:
-        if trained:
-            from arc_guard import ArcGuard
+        from arctag_bank_calls import BankCalls
 
-            guard = ArcGuard.load(model)
-        else:
-            from arctag_bank_calls import BankCalls
-
-            guard = BankCalls(model)
-        logger.info(f"Learned scam model loaded from {model}")
+        guard = BankCalls()
+        logger.info("Learned scam model loaded")
         return guard
     except Exception as e:  # a broken model must not take the call down
         logger.warning(f"Learned scam model not loaded: {e}")

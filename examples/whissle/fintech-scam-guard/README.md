@@ -243,13 +243,12 @@ calls, and measure there before relying on it.
 ## The learned scam model
 
 Arc Tagger's `variants/bank-calls` (a preview, in the arc-tagger-c checkout) keeps a running scam score over the
-whole call, from Arc's read-outs only. `turn_guard.load_arc_guard()` loads it when its files are there. It steps on
+whole call, from Arc's read-outs and the masked words. `turn_guard.load_arc_guard()` loads it when its files are there. It steps on
 every word, the caller's and Lulu's, and is re-run from a saved state when an interim is revised.
 
-It only backs up a scam the caller described, and never acts alone. It caught 31 of 40 long synthetic scam calls held
-out of its training, but **0 of 8 short ones written separately**. It does not cross its threshold on any sample call
-here: the phrase rules catch the coached one. Its card has the details. Set `ARC_GUARD_DIR` to try an unpackaged
-training folder instead.
+It is a preview, marked not released, so the demo runs it in the shadow: its score is logged and shown, and decides
+nothing. On 120 independent synthetic calls it caught 17 of 60 scams and flagged 4 of 60 ordinary calls. Words Arc masks
+reach it masked.
 
 `ARC_GUARD_MODE`:
 - `enforce` (the default): the adapter counts, but only if the artifact
