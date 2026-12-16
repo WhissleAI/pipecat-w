@@ -21,5 +21,5 @@ all outgoing transfers are locked for 24 hours.
 ## Card limits
 Debit card purchases: up to $5,000 a day. ATM cash: up to $1,000 a day.
 
-Every transfer, even one Ava prepares on a call, waits for your approval in the Harborview Wallet
+Every transfer, even one Lulu prepares on a call, waits for your approval in the Harborview Wallet
 app before any money moves.

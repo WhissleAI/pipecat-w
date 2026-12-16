@@ -25,7 +25,7 @@ Arc's per-update output (`ArcTagsFrame.update`), as in `../../../src/pipecat/ser
 - `current`: the open utterance's running read-out, same keys without text.
 
 `speaker`: `"caller"` / `"user"` (Watch: caller = the other party, user = Maria;
-Talk: user = the customer speaking to Ava).
+Talk: user = the customer speaking to Lulu).
 
 ## Module APIs
 
@@ -93,7 +93,7 @@ class LiveAssist:
     def __init__(self, profile): ...
     def observe(self, utterance: dict, speaker, links: list, verify_snapshot, route: str | None, rag_hits) -> dict
 # returns the `assist` message body: top intent/act/emotion with p, a short trend,
-# and up to 3 suggestions [{"id","text","why","priority": "now|next|info"}] for the human agent / Ava.
+# and up to 3 suggestions [{"id","text","why","priority": "now|next|info"}] for the human agent / Lulu.
 ```
 
 ## Server → page messages (WebSocket JSON)
@@ -104,7 +104,7 @@ class LiveAssist:
 | `entities` | `{speaker, final, items:[Link…]}`; `start`/`end` are Arc stream word positions, matching `tags.tokens[i].start/end` |
 | `verify` | `Verification.snapshot()`: `{level, factors:[…], unlocks:["account"…], said_by_caller:[…]}` |
 | `verify_live` | `{speaker, items:[{id,label,have,need,unit,state}]}` while a sentence is open; empty when it closes (local page only) |
-| `reply_check` | `{target:"ava"\|"guardian", items:[{start,end,state,label,detail,kind,p}]}`; for Ava, `start`/`end` count the words of `live_agent_text` this call (local page only) |
+| `reply_check` | `{target:"lulu"\|"guardian", items:[{start,end,state,label,detail,kind,p}]}`; for Lulu, `start`/`end` count the words of `live_agent_text` this call (local page only) |
 | `assist` | `LiveAssist(profile, screen).observe(...)`: `{speaker, screen, turn, now:{intent,act,emotion,valence: {tag,label,p,on,clear}}, topic, topic_label, topic_why:[…], trend:{summary, signals:[{id,text,why}], valence_neg:[…]}, suggestions:[{id,text,text_llm,why,priority}] (≤3), ms}`. `label` is null unless Arc's `on` is set or the tag is the clear top; `p` always present. Topics: lost_card, dispute, transfer, fees_limits, contact_change, scam_report, crisis, balance (balance and activity), other. Only `text` may quote a link `display`; `text_llm` and `why` are value-free. |
 | `rag` | `{query_masked, intent, hits:[Hit…], gated: "verify the caller to open account documents" \| null}`. A locked account hit has `snippet: ""` (title only) until verified. |
 

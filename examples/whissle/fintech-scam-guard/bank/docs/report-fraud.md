@@ -8,7 +8,7 @@ asks: I want to report a scam | I think I was tricked, who should I talk to? | L
 # How to report fraud or a scam
 
 ## How to report
-Ask Ava on a call, use Report a problem in the app, or call 1-800-555-0199 (the number on the back
+Ask Lulu on a call, use Report a problem in the app, or call 1-800-555-0199 (the number on the back
 of your card). You don't need proof; tell us what happened in your own words.
 
 ## What happens when you report

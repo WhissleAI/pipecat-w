@@ -8,7 +8,7 @@ asks: Where can I see my statements? | I need a record of my transactions for ta
 # Statements and transaction history
 
 ## Recent transactions
-Your recent card purchases and transfers appear in the app as they happen, and Ava can read you
+Your recent card purchases and transfers appear in the app as they happen, and Lulu can read you
 your latest transactions on a call. Pending card charges usually settle within 3 business days.
 
 ## Monthly statements

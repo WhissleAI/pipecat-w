@@ -19,5 +19,5 @@ and never asks you to move money to protect it.
 
 ## What to do
 Hang up. Don't call back the number they gave you. Call us on the number on the back of your card
-(1-800-555-0199) or open the app and talk to Ava. Tell us what happened so we can report it and lock
+(1-800-555-0199) or open the app and talk to Lulu. Tell us what happened so we can report it and lock
 transfers for 24 hours while you're safe.

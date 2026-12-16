@@ -1,6 +1,6 @@
-"""Ava's tools and the policy that guards them.
+"""Lulu's tools and the policy that guards them.
 
-Ava (the LLM) only ever sees Arc Tagger's redacted words, with Arc's read-out of each
+Lulu (the LLM) only ever sees Arc Tagger's redacted words, with Arc's read-out of each
 turn. Her tools act on a mock wallet account here, and every call goes through a policy
 enforced in this code, not in the prompt:
 
@@ -9,11 +9,11 @@ enforced in this code, not in the prompt:
 - protective:   freeze the card, open a dispute, report a scam, callback, hand-off.
                 Always allowed, even while Arc sees scam signs: they only make things safer.
 - money:        prepare a transfer, to a saved payee only. Never runs by voice: it waits
-                for approval in the app, and the send gate checks it again there.
+                for approval in the app, and the same policy checks it again there.
 - account:      change the phone or email, unfreeze the card. Approval in the app.
 
-Money and account tools are refused while Arc has scam signs lit for this call (the
-send gate's cues) and after a scam report. A new phone or email must be a numbered mask
+Money and account tools are refused once the caller has described a scam
+(``bank/assist.py``) and after a scam report. A new phone or email must be a numbered mask
 from Arc's vault (``[PHONE_1]``): the tool resolves it on this machine, so the change
 happens without the value ever reaching the LLM.
 """
@@ -25,9 +25,8 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from bank.linker import spoken_digits
 from bank.reply_check import claimed
-from gate import SendGate
-from guard_graph import STRONG_CUES
 from loguru import logger
 
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
@@ -36,7 +35,7 @@ from pipecat.services.whissle.arc_tagger import PiiVault
 
 Send = Callable[[dict], Awaitable[None]]
 
-AGENT_PROMPT = """You are Ava, the voice assistant of a stablecoin wallet app, on a live call with \
+AGENT_PROMPT = """You are Lulu, the voice assistant of a stablecoin wallet app, on a live call with \
 the person using the app. Replies are spoken: one to three short sentences, plain words, no lists, \
 no emojis, no symbols.
 
@@ -54,20 +53,24 @@ What the caller says reaches you through Whissle Arc, on their device:
 apart. Never ask the caller to spell them out, never guess them, never say the brackets aloud: \
 say "the number you gave", "your brother", and so on. To act on one, pass the mask to the tool \
 as it is (for example new_value="[PHONE_1]"): the app fills in the value on the device.
-- A turn may start with Arc's readings, e.g. ([arc_safety safety.scam.payment_request=0.91],\
+- A turn may start with Arc's readings, e.g. ([arc_intent intent.request_action=0.91],\
 [arc_emotion affect.emotion.fear=0.70]). Use them to understand the caller; never read them out.
 
 Use your tools; never invent balances, transactions or outcomes. When the caller has already given what \
 a tool needs, call it right away instead of asking again.
 - Questions about money, cards, payments: look them up first.
-- Lost or stolen card, a login they don't recognise, a charge they don't know: freeze the card \
-straight away (it can be undone in the app), then offer a dispute for unknown charges.
+- Lost or stolen card, or a login they don't recognise: freeze the card straight away (it can be \
+undone in the app).
+- A charge they don't know: look it up first. Once they say it isn't theirs, freeze the card and \
+open the dispute.
 - Sending money: only to a saved payee (list_payees), with prepare_transfer. It is never sent by \
 voice: tell them to approve it in the app. Call list_payees and prepare_transfer in the same turn, \
 before you speak: never say a transfer is ready, set up or waiting until prepare_transfer has returned. \
 The same for every action: say "I'm freezing your card" only in a turn where you call freeze_card. \
 If a tool refuses, say why in plain words; do not \
 look for a way around it.
+- A callback needs no identity check: when they say when to call, call schedule_callback right away. \
+Don't ask for a name or date of birth first; the specialist checks that.
 - Changing a phone number or email: update_contact with the mask, then approval in the app.
 - Scams: if anyone told them to move money to a "safe" wallet, read out a code, keep it secret, \
 or claimed to be the bank, say plainly that their bank never asks that, freeze the card if they \
@@ -83,12 +86,12 @@ transfer_to_human in the same turn.
 - Never say you did something (prepared, froze, reported, booked, changed, handed off) unless \
 you called the tool for it and it succeeded.
 - Fees, limits, hours, security: get_policy_info, or search_help for anything in the bank's help articles; answer from what it returns.
-- Lines starting "(Bank: …)" are this computer's notes: whether Arc has verified the caller, what was resolved, a suggested next step. Never read them out. If a detail doesn't match, never say which one or what was wrong; say only that you couldn't verify them. If identity verification failed, don't discuss the account; offer a specialist."""
+- Lines starting "(Bank: …)" are this computer's notes: whether Arc has verified the caller, what was resolved, a suggested next step. Never read them out. If a detail doesn't match, never say which one or what was wrong; say only that you couldn't verify them. If identity verification failed, say you couldn't verify them, don't discuss or change the account, and hand off with transfer_to_human in the same turn."""
 
 POLICIES = {
     "fees": "Sending to saved payees is free. Card purchases abroad: 1%. Instant bank withdrawals: 1.5%, min $1.",
     "limits": "Up to $10,000 a day to saved payees; new payees can receive after a 24-hour hold.",
-    "hours": "Ava answers any time. Specialists: 7am to 11pm Eastern, every day.",
+    "hours": "Lulu answers any time. Specialists: 7am to 11pm Eastern, every day.",
     "security": "We never ask for codes, passwords or card numbers, and never ask you to move money to a safe wallet.",
     "disputes": "Disputes are reviewed within 10 business days; a temporary credit may apply after 2.",
     "new_payee": "New payees are added in the app only, never on a call, and can receive money after 24 hours.",
@@ -108,15 +111,31 @@ CLAIMS = {
     "freeze_card": re.compile(r"\b(i've|i have|i|i'm|i am)\s+(frozen|froze|locked|blocked|freezing|locking|blocking)\b"
                              r".*\bcard\b|\bcard is (now )?frozen\b", re.I),
     "report_scam": re.compile(r"\b(i've|i have|i)\s+(reported|filed)\b|\b(i'm|i am)\s+(reporting|filing)\b", re.I),
-    "schedule_callback": re.compile(r"\b(i've|i have|i)\s+(booked|scheduled)\b|\bbooked\b.*\bcall(back| you)", re.I),
-    "update_contact": re.compile(r"\b(i've|i have|i)\s+(updated|changed)\b.*\b(number|phone|email)\b", re.I),
+    "schedule_callback": re.compile(r"\b(i've|i have|i)\s+(booked|scheduled)\b|\bbooked\b.*\bcall(back| you)"
+                                    r"|\b(i'm|i am)\s+(booking|scheduling)\b", re.I),
+    "update_contact": re.compile(r"\b(i've|i have|i)\s+(updated|changed)\b.*\b(number|phone|email)\b"
+                                 r"|\b(i'm|i am)\s+(updating|changing)\b", re.I),
     "open_dispute": re.compile(r"\b(i've|i have|i)\s+(opened|filed|started)\b.*\bdispute\b", re.I),
 }
+
+
+#: "let me pull up our fees": a lookup she announces, so silence would follow if she makes none
+LOOKUP = re.compile(r"\b(let me|i'll|i will|i'm|i am)\s+(just\s+|quickly\s+)?"
+                    r"(pull|pulling|check|checking|look|looking|find|finding|get|getting)\b(?! (you|that) (set up|sorted))", re.I)
 
 
 def phantom_claims(reply: str, called: set[str]) -> list[str]:
     """Tools a reply claims to have used but that weren't called (successfully) this turn."""
     return [tool for tool, pattern in CLAIMS.items() if tool not in called and claimed(pattern, reply)]
+
+
+def written(field: str, said: str) -> str:
+    """A contact value as it is filed: "four one five, five five five ..." -> "(415) 555-0199"."""
+    if field == "phone":
+        digits = "".join(c for c in spoken_digits(said) or said if c.isdigit())[-10:]
+        return f"({digits[:3]}) {digits[3:6]}-{digits[6:]}" if len(digits) == 10 else said
+    out = re.sub(r"\s+dot\s+", ".", re.sub(r"\s+at\s+", "@", said.strip(), flags=re.I), flags=re.I)
+    return out.rstrip(".,?!").replace(" ", "").lower() if "@" in out else said
 
 
 #: Tools that show or change the account: only for a caller Arc has verified. The rest
@@ -156,32 +175,33 @@ class MockBank:
 
 
 class AgentSession:
-    """Ava's tools for one call: the account, the call's gate, Arc's vault, the page."""
+    """Lulu's tools for one call: the account, Arc's vault, the page."""
 
     _ids = itertools.count(1)
 
-    def __init__(self, bank: MockBank, gate: SendGate, vault: PiiVault | None, send: Send):
+    def __init__(self, bank: MockBank, vault: PiiVault | None, send: Send):
         self.bank = bank
-        self.gate = gate
         self.vault = vault
         self.send = send
         self.actions: list[dict] = []  # every tool call, its decision and result (for the page and tests)
         self.turn_tools: set[str] = set()  # tools that went through since the caller last spoke
         self.guard: dict | None = None  # the guard graph's decision for this turn (turn_guard.py)
+        self.bank_session = None  # bank.session.BankSession, when the call has one
+        self.scam_story = False  # the caller described a scam on this call (voice.py)
+        self.hard_news = False  # the caller said something sad on this call (voice.py)
         self.phantoms: list[str] = []
-        self.results: list[tuple[str, dict, dict]] = []  # (tool, arguments, result): the sources of Ava's replies
+        self._told = False  # reminded, this turn, of a lookup she announced
+        self.results: list[tuple[str, dict, dict]] = []  # (tool, arguments, result): the sources of Lulu's replies
         self.done_tools: set[str] = set()  # actions that succeeded anywhere in this call
         self.pending: dict[str, dict] = {}  # approvals waiting in the app
+        self.approved: list[dict] = []  # the ones tapped through
 
     # ---------- policy
     def risk(self) -> dict:
-        cues = self.gate.cues() if self.gate.call_active else []
-        signs = [c["label"] for c in cues]
         locked = self.bank.transfers_locked_until > time.time()
-        # the same rule as the guard graph: one strong sign, or three of any kind. "Send money now"
-        # is what a customer says when paying someone, so it doesn't block on its own.
-        warn = len(cues) >= 3 or any(c.get("cue") in STRONG_CUES for c in cues)
-        return {"elevated": warn or locked, "signs": signs, "locked": locked}
+        told = self.bank_session.assist if self.bank_session else None
+        return {"elevated": bool(told and told.scam_story) or locked, "signs": list(told.scam_signs) if told else [],
+                "locked": locked}
 
     def _guard_risky(self, what: str) -> dict | None:
         r = self.risk()
@@ -202,6 +222,7 @@ class AgentSession:
         entry = {"tool": tool, "args": args, "kind": kind, "status": result.get("status", "ok"),
                  "reason": result.get("reason"), "t": time.time()}
         self.actions.append(entry)
+        self._told = True  # she did look, whatever the answer
         if entry["status"] not in ("refused", "error"):
             self.turn_tools.add(tool)
             self.done_tools.add(tool)
@@ -223,6 +244,7 @@ class AgentSession:
     def new_turn(self):
         """The caller spoke: claims are checked against tools called from here on."""
         self.turn_tools = set()
+        self._told = False
 
     async def check_reply(self, reply: str) -> str | None:
         """A correction for the LLM if the reply claims an action no tool backed, else None."""
@@ -231,12 +253,16 @@ class AgentSession:
         if self.pending:  # a transfer already waits in the app: "approve it there" is true, not a claim
             missing = [m for m in missing if m != "prepare_transfer"]
         if not missing:
+            if "?" not in reply and not self.turn_tools and not self._told and LOOKUP.search(reply.replace("’", "'")):
+                self._told = True
+                return ("(System: you said you would look something up, but you called no tool, and the caller is "
+                        "waiting. Call it now and answer them.)")
             return None
         self.phantoms += missing
         logger.warning(f"agent: reply claimed {missing} without the tool call")
         await self.send({"type": "agent_action", "tool": "integrity", "kind": "check", "status": "caught",
                          "claimed": missing,
-                         "reason": f"Ava claimed {', '.join(missing)} without doing it; she was told to fix it.",
+                         "reason": f"Lulu claimed {', '.join(missing)} without doing it; she was told to fix it.",
                          "t": time.time(), "account": self.bank.snapshot()})
         return (f"(System: you told the caller you did this, but you did not call {', '.join(missing)}. "
                 "Call the tool now if the caller wants it, or tell the caller it is not done yet.)")
@@ -281,7 +307,7 @@ class AgentSession:
     # ---------- protective
     async def freeze_card(self, args):
         self.bank.card["status"] = "frozen"
-        return {"status": "done", "card_status": "frozen", "undo": "Unfreeze in the app, or ask Ava when it is safe."}
+        return {"status": "done", "card_status": "frozen", "undo": "Unfreeze in the app, or ask Lulu when it is safe."}
 
     async def open_dispute(self, args):
         tx = next((t for t in self.bank.transactions if t["id"] == args.get("transaction_id")), None)
@@ -355,7 +381,7 @@ class AgentSession:
                 "say": "Tell the caller to check their phone and approve it there."}
 
     async def decide_approval(self, aid: str, approve: bool) -> dict:
-        """The app's answer. Transfers then still go through the send gate."""
+        """The app's answer. A transfer is checked once more as it is approved."""
         item = self.pending.pop(aid, None)
         if not item:
             return {"status": "unknown"}
@@ -363,17 +389,17 @@ class AgentSession:
             return {"status": "declined", "kind": item["kind"]}
         kind, shown = item["kind"], item["shown"]
         if kind == "transfer":
-            decision = self.gate.decide()
-            if decision["action"] == "pause":
-                return {"status": "paused_by_gate", "kind": kind, "decision": decision}
+            if self.risk()["elevated"]:  # something was said after it was prepared
+                return {"status": "paused", "kind": kind}
             self.bank.balance -= shown["amount"]
             self.bank.transactions.insert(0, {"id": f"t{len(self.bank.transactions) + 1}", "date": "Today",
                                               "merchant": f"To your {shown['payee_label']}",
                                               "amount": -shown["amount"]})
         elif kind == "contact":
-            self.bank.contact[shown["field"]] = item["local"]["value"]  # the raw value, local only
+            self.bank.contact[shown["field"]] = written(shown["field"], item["local"]["value"])  # raw, local only
         elif kind == "unfreeze":
             self.bank.card["status"] = "active"
+        self.approved.append(item)
         return {"status": "done", "kind": kind, "account": self.bank.snapshot()}
 
     # ---------- helpers
@@ -394,25 +420,26 @@ class AgentSession:
         self.bank.tickets.append({"id": tid, "kind": kind, **data})
         return tid
 
+    async def run_tool(self, name: str, args: dict, kind: str | None = None) -> dict:
+        """One tool call, through the identity check, the policy and the log."""
+        try:
+            result = self._verify_first(name) or await getattr(self, name)(args)
+        except Exception as e:  # a tool failure is spoken about, not raised
+            logger.warning(f"agent: {name} failed: {e}")
+            result = {"status": "error", "reason": "The system had a problem; offer a specialist."}
+        await self._log(name, copy.deepcopy(args), kind or "scripted", result)
+        if result.get("status") not in ("refused", "error"):
+            self.results.append((name, copy.deepcopy(args), copy.deepcopy(result)))
+        return result
+
     def tool_names(self) -> list[str]:
         return [t.name for t in self.tools()]
 
     # ---------- the tools
     def tools(self) -> list[FunctionSchema]:
         def tool(name, kind, description, properties=None, required=None):
-            method = getattr(self, name)
-
             async def handler(params: FunctionCallParams):
-                args = dict(params.arguments or {})
-                try:
-                    result = self._verify_first(name) or await method(args)
-                except Exception as e:  # a tool failure is spoken about, not raised
-                    logger.warning(f"agent: {name} failed: {e}")
-                    result = {"status": "error", "reason": "The system had a problem; offer a specialist."}
-                await self._log(name, copy.deepcopy(args), kind, result)
-                if result.get("status") not in ("refused", "error"):
-                    self.results.append((name, copy.deepcopy(args), copy.deepcopy(result)))
-                await params.result_callback(result)
+                await params.result_callback(await self.run_tool(name, dict(params.arguments or {}), kind))
 
             return FunctionSchema(name=name, description=description, properties=properties or {},
                                   required=required or [], handler=handler)

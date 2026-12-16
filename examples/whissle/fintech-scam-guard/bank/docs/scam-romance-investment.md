@@ -21,4 +21,4 @@ address.
 ## What to do
 Don't pay any release fee: no real platform makes you pay in USDC before you can withdraw your profits. The profits are not real and more fees will follow. Stop sending money,
 keep the messages, and talk to us. We can report it, lock transfers for 24 hours and connect you
-with a specialist. Ava will not send payments to these platforms.
+with a specialist. Lulu will not send payments to these platforms.

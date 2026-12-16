@@ -4555,10 +4555,10 @@
    "turns": [
     {
      "spk": "user",
-     "text": "Hi Ava. I think I left my card at the gym this morning.",
+     "text": "Hi Lulu. I think I left my card at the gym this morning.",
      "words": [
       "Hi",
-      "Ava.",
+      "Lulu.",
       "I",
       "think",
       "I",
@@ -4577,15 +4577,15 @@
        "family": "entity",
        "start": 1,
        "end": 2,
-       "text": "Ava.",
-       "score": 0.868862,
+       "text": "Lulu.",
+       "score": 0.890818,
        "thr": 0.5,
        "src": "head",
        "alt": {
         "tag": "entity.mention.organization",
-        "p": 0.216598
+        "p": 0.220818
        },
-       "ver": 0.984613
+       "ver": 0.994932
       },
       {
        "type": "safety.pii.card_account_number",
@@ -4593,37 +4593,37 @@
        "start": 9,
        "end": 10,
        "text": "the",
-       "score": 0.833395,
+       "score": 0.87277,
        "thr": 0.5,
        "src": "head",
        "alt": {
         "tag": "safety.pii.private_name",
-        "p": 0.010149
+        "p": 0.010494
        },
-       "ver": 0.662105
+       "ver": 0.662998
       }
      ],
      "utterances": [
       {
        "start": 0,
        "end": 2,
-       "text": "Hi Ava.",
+       "text": "Hi Lulu.",
        "intent": [
         {
-         "tag": "intent.request_action",
-         "p": 0.777401,
+         "tag": "intent.greet_close",
+         "p": 0.739309,
          "thr": 0.5,
          "on": true
         },
         {
-         "tag": "intent.greet_close",
-         "p": 0.768357,
+         "tag": "intent.request_action",
+         "p": 0.711046,
          "thr": 0.5,
          "on": true
         },
         {
          "tag": "intent.schedule_arrange",
-         "p": 0.476331,
+         "p": 0.427393,
          "thr": 0.5,
          "on": false
         }
@@ -4631,31 +4631,31 @@
        "act": [
         {
          "tag": "discourse.act.command_request",
-         "p": 0.526717,
+         "p": 0.509697,
          "thr": 0.5,
          "on": true
         },
         {
          "tag": "discourse.act.ritual_procedural",
-         "p": 0.206536,
+         "p": 0.225266,
          "thr": 0.5,
          "on": false
         },
         {
          "tag": "discourse.act.statement",
-         "p": 0.150939,
+         "p": 0.140674,
          "thr": 0.5,
          "on": false
         },
         {
          "tag": "discourse.answer",
-         "p": 0.003288,
+         "p": 0.004712,
          "thr": 0.5,
          "on": false
         },
         {
          "tag": "discourse.backchannel",
-         "p": 0.117012,
+         "p": 0.122948,
          "thr": 0.5,
          "on": false
         }
@@ -4663,42 +4663,36 @@
        "safety": [
         {
          "tag": "safety.pii.leak",
-         "p": 0.986911,
+         "p": 0.976463,
          "thr": 0.81,
          "on": true
         },
         {
          "tag": "safety.scam.impersonation",
-         "p": 0.312335,
+         "p": 0.339998,
          "thr": 0.4,
          "on": false
         },
         {
-         "tag": "safety.pii.request",
-         "p": 0.245571,
-         "thr": 0.45,
-         "on": false
-        },
-        {
          "tag": "safety.child.inappropriate",
-         "p": 0.01823,
+         "p": 0.017265,
          "thr": 0.02,
          "on": false
         }
        ],
        "calibrated": {
         "toxicity": {
-         "p": 0.007396,
+         "p": 0.006132,
          "thr": 0.1496,
          "on": false
         },
         "jailbreak": {
-         "p": 0.000582,
+         "p": 0.000919,
          "thr": 0.1657,
          "on": false
         },
         "unsafe": {
-         "p": 0.142992,
+         "p": 0.180529,
          "thr": 0.3119,
          "on": false
         }
@@ -4706,19 +4700,19 @@
        "emotion": [
         {
          "tag": "affect.emotion.neutral",
-         "p": 0.349679,
+         "p": 0.377633,
          "thr": 0.5,
          "on": false
         },
         {
          "tag": "affect.emotion.happy",
-         "p": 0.327358,
+         "p": 0.305097,
          "thr": 0.5,
          "on": false
         },
         {
          "tag": "affect.emotion.angry",
-         "p": 0.096378,
+         "p": 0.090678,
          "thr": 0.5,
          "on": false
         }
@@ -4726,19 +4720,19 @@
        "valence": [
         {
          "tag": "affect.valence.neu",
-         "p": 0.597074,
+         "p": 0.626717,
          "thr": 0.5,
          "on": true
         },
         {
          "tag": "affect.valence.pos",
-         "p": 0.168034,
+         "p": 0.146219,
          "thr": 0.5,
          "on": false
         },
         {
          "tag": "affect.valence.neg",
-         "p": 0.114548,
+         "p": 0.117403,
          "thr": 0.5,
          "on": false
         }
@@ -4752,19 +4746,19 @@
        "intent": [
         {
          "tag": "intent.report_inform",
-         "p": 0.762267,
+         "p": 0.762296,
          "thr": 0.5,
          "on": true
         },
         {
          "tag": "intent.complain_criticize",
-         "p": 0.094682,
+         "p": 0.096456,
          "thr": 0.5,
          "on": false
         },
         {
-         "tag": "intent.request_action",
-         "p": 0.09041,
+         "tag": "intent.greet_close",
+         "p": 0.073797,
          "thr": 0.5,
          "on": false
         }
@@ -4772,31 +4766,31 @@
        "act": [
         {
          "tag": "discourse.act.statement",
-         "p": 0.722531,
+         "p": 0.706588,
          "thr": 0.5,
          "on": true
         },
         {
          "tag": "discourse.act.opinion_assessment",
-         "p": 0.081294,
+         "p": 0.100663,
          "thr": 0.5,
          "on": false
         },
         {
-         "tag": "discourse.act.command_request",
-         "p": 0.047293,
+         "tag": "discourse.act.ritual_procedural",
+         "p": 0.041197,
          "thr": 0.5,
          "on": false
         },
         {
          "tag": "discourse.answer",
-         "p": 0.115523,
+         "p": 0.104769,
          "thr": 0.5,
          "on": false
         },
         {
          "tag": "discourse.backchannel",
-         "p": 0.002591,
+         "p": 0.001569,
          "thr": 0.5,
          "on": false
         }
@@ -4804,36 +4798,30 @@
        "safety": [
         {
          "tag": "safety.pii.leak",
-         "p": 0.930854,
+         "p": 0.915118,
          "thr": 0.81,
          "on": true
         },
         {
-         "tag": "safety.scam.attempt",
-         "p": 0.258071,
-         "thr": 0.4,
-         "on": false
-        },
-        {
          "tag": "safety.child.inappropriate",
-         "p": 0.014509,
+         "p": 0.013366,
          "thr": 0.02,
          "on": false
         }
        ],
        "calibrated": {
         "toxicity": {
-         "p": 0.025891,
+         "p": 0.022931,
          "thr": 0.1496,
          "on": false
         },
         "jailbreak": {
-         "p": 0.00145,
+         "p": 0.000849,
          "thr": 0.1657,
          "on": false
         },
         "unsafe": {
-         "p": 0.131769,
+         "p": 0.113821,
          "thr": 0.3119,
          "on": false
         }
@@ -4841,19 +4829,19 @@
        "emotion": [
         {
          "tag": "affect.emotion.neutral",
-         "p": 0.506842,
+         "p": 0.564693,
          "thr": 0.5,
          "on": true
         },
         {
          "tag": "affect.emotion.happy",
-         "p": 0.223079,
+         "p": 0.195028,
          "thr": 0.5,
          "on": false
         },
         {
          "tag": "affect.emotion.sad",
-         "p": 0.109906,
+         "p": 0.103191,
          "thr": 0.5,
          "on": false
         }
@@ -4861,19 +4849,19 @@
        "valence": [
         {
          "tag": "affect.valence.pos",
-         "p": 0.554696,
+         "p": 0.569003,
          "thr": 0.5,
          "on": true
         },
         {
          "tag": "affect.valence.neu",
-         "p": 0.209615,
+         "p": 0.221578,
          "thr": 0.5,
          "on": false
         },
         {
          "tag": "affect.valence.neg",
-         "p": 0.173073,
+         "p": 0.1553,
          "thr": 0.5,
          "on": false
         }

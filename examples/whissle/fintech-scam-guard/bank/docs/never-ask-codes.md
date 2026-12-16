@@ -8,7 +8,7 @@ asks: Someone is asking me for the verification code I was sent | Is it safe to 
 # What Harborview will never ask you
 
 ## Never share these
-Harborview, Ava and our specialists will never ask you for:
+Harborview, Lulu and our specialists will never ask you for:
 - a one-time code we texted or emailed you,
 - your app password or PIN,
 - your full card number or the security code on the back,
@@ -19,5 +19,5 @@ you to read it out, it's a scam, even if they say they are from Harborview.
 
 ## If you already shared something
 Tell us straight away. We can freeze your card, report the scam, lock transfers for 24 hours and
-help you change your password. If you read out a card number on a call with Ava, it is masked
+help you change your password. If you read out a card number on a call with Lulu, it is masked
 before it leaves your device, and we still recommend a replacement card.

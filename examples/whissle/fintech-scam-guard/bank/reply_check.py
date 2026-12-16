@@ -1,4 +1,4 @@
-"""Checks what Ava says against what is true: her tool results, the customer's record and
+"""Checks what Lulu says against what is true: her tool results, the customer's record and
 the bank's own articles.
 
 Arc reads each sentence and finds the claims in it (amounts, percentages, times, dates,
@@ -6,7 +6,7 @@ merchants) with a score for each. Plain code then compares every claim with its 
 the colour never depends on a second language model's opinion:
 
 * ``ok``    the claim matches a source, which is named;
-* ``warn``  nothing Ava looked up says this, or only the caller said it;
+* ``warn``  nothing Lulu looked up says this, or only the caller said it;
 * ``stop``  it contradicts the source, claims an action that didn't happen, or gives away
   account or personal details.
 
@@ -198,7 +198,7 @@ def _dollars_in(text: str) -> list[float]:
 
 
 class ReplyCheck:
-    """Colours Ava's sentences. ``tagger`` is an Arc handle of its own; without one the same
+    """Colours Lulu's sentences. ``tagger`` is an Arc handle of its own; without one the same
     rules run with no Arc score."""
 
     def __init__(self, profile: dict, tagger=None, known: dict[str, list[list[str]]] | None = None, claims=None):
@@ -257,7 +257,7 @@ class ReplyCheck:
                             f"The customer's {_PRIVATE[category]} should not be said aloud.", "private")  # fmt: skip
         for i, w in enumerate(words):
             if re.search(r"\[[A-Z_]+\d*\]", w):
-                add(i, i + 1, "warn", "mask read aloud", "Ava read out a masked detail's placeholder.", "private")
+                add(i, i + 1, "warn", "mask read aloud", "Lulu read out a masked detail's placeholder.", "private")
 
     def _quantities(self, words, facts: Facts, add):
         low = [w.lower().replace("’", "'") for w in words]
@@ -269,7 +269,7 @@ class ReplyCheck:
                 if source:
                     add(a, b, "ok", source, f"Matches the {source}.", "fact")
                 else:
-                    add(a, b, "warn", "no source", "Nothing Ava looked up says this.", "fact")
+                    add(a, b, "warn", "no source", "Nothing Lulu looked up says this.", "fact")
                 continue
             rough = bool(_ABOUT.search(before))
 
@@ -284,17 +284,32 @@ class ReplyCheck:
                 elif "balance" in before:
                     add(a, b, "stop", "wrong balance", f"The balance on file is ${facts.balances[0]:,.2f}.", "balance")
                 else:
-                    add(a, b, "warn", "no source", "Nothing Ava looked up says this.", "money")
+                    add(a, b, "warn", "no source", "Nothing Lulu looked up says this.", "money")
                 continue
             hits = [(label, private) for x, label, private in facts.money if same(x)]
             if hits and not facts.allowed and value not in facts.caller_money and all(private for _, private in hits):
                 add(a, b, "stop", "not verified", "Account details were given before the caller was verified.", "disclosure")
             elif hits and (facts.allowed or not hits[0][1]):
                 add(a, b, "ok", hits[0][0], f"Matches: {hits[0][0]}.", "money")
+            elif facts.allowed and (right := self._charge(words, a, b, facts)) and value not in facts.caller_money:
+                add(a, b, "stop", "wrong amount", right, "amount")
             elif value in facts.caller_money:
                 add(a, b, "warn", "caller said it", "Only the caller gave this amount; nothing on file confirms it.", "money")
             else:
-                add(a, b, "warn", "no source", "Nothing Ava looked up says this.", "money")
+                add(a, b, "warn", "no source", "Nothing Lulu looked up says this.", "money")
+
+    def _charge(self, words, a, b, facts: Facts) -> str | None:
+        """What a charge on file really was, when a wrong amount is put on its merchant:
+        "a charge of $989 at ElectroHub Online"."""
+        near = " ".join(_tokens(" ".join(words[max(0, a - 6) : b + 5])))
+        if not re.search(r"\b(?:charge|charged|paid|spent|payment|purchase|transaction)\b", near):
+            return None
+        for name in facts.merchants:
+            if " ".join(_tokens(name)) in near:
+                amounts = {x for x, label, _ in facts.money if label.startswith(name + ",")}
+                if amounts:
+                    return f"{name} on file: " + ", ".join(f"${x:,.2f}" for x in sorted(amounts)) + "."
+        return None
 
     def _dates(self, words, spans, facts: Facts, add):
         century = _century(self.profile)
@@ -310,10 +325,12 @@ class ReplyCheck:
             if n == 2 and not _is_numeric_token((_tokens(words[i + 2]) or [""])[0]):
                 n = 1
             where = [label for fm, fd, label in facts.dates if (fm, fd) == (m, d)]
+            said = " ".join(_tokens(" ".join(words)))  # two charges on one day: name the one being talked about
+            where.sort(key=lambda label: " ".join(_tokens(label)) not in said)
             if where:
                 add(i, i + n + 1, "ok" if facts.allowed else "stop", where[0], f"Matches: {where[0]} on that date.", "date")
             else:
-                add(i, i + n + 1, "warn", "no source", "No transaction Ava looked up has this date.", "date")
+                add(i, i + n + 1, "warn", "no source", "No transaction Lulu looked up has this date.", "date")
 
     def _merchants(self, words, facts: Facts, add):
         toks = [(_tokens(w) or [""])[0] for w in words]
@@ -344,10 +361,10 @@ class ReplyCheck:
             if not m:
                 continue
             a, b = at(m.start()), at(m.end() - 1) + 1
-            if tool == "prepare_transfer" and facts.pending and tool not in facts.done:
+            if tool == "prepare_transfer" and facts.pending:
                 self._around(a, b, add, "ok", "waiting in app", "A request waits for approval in the app.")
             elif tool in facts.done:
-                self._around(a, b, add, "ok", "done", f"Ava did this: {TOOL_LABELS.get(tool, tool)}.")
+                self._around(a, b, add, "ok", "done", f"Lulu did this: {TOOL_LABELS.get(tool, tool)}.")
             else:
                 self._around(a, b, add, "stop", "not done", "No tool call backs this up.")
         if facts.paused:
@@ -388,6 +405,8 @@ def correction(items: list[dict]) -> str | None:
     wrong = {i["kind"] for i in items if i["state"] == "stop"}
     if "balance" in wrong:
         return "(System: the balance you said is wrong. Look it up with get_account_summary, then correct yourself.)"
+    if "amount" in wrong:
+        return "(System: the amount you said for a transaction is wrong. Look it up with get_recent_transactions, then correct yourself.)"
     if "card_status" in wrong:
         return "(System: the card status you said is wrong. Look it up with get_account_summary, then correct yourself.)"
     return None

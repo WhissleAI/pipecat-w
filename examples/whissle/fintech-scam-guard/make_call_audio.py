@@ -1,20 +1,22 @@
-"""Render call_script.json to call.wav (16 kHz mono, phone-band) and call_timeline.json.
+"""Record the demo calls in bank_calls.json: one clip per line, 16 kHz mono, phone-band.
 
-The voices come from Speechmatics TTS, through a small pipecat pipeline (TTS service ->
-collector), one voice per speaker from the script's ``speechmatics_voices``. Needs
-SPEECHMATICS_API_KEY (environment or .env) and ffmpeg. ``--tts say`` uses the macOS
-system voices instead (``voices``), offline.
+Lulu speaks with Deepgram Flux, as she does live (voice.py). Each call's text first goes
+through the real Arc and guard, and every line of hers is recorded in the tone Arc picked for
+it. The callers come from Speechmatics TTS, one voice per person.
 
-Word times in the timeline are spread over each line by length, which is enough to
-pace the scripted transcript.
+The clips are the only thing the demo takes from here: it plays them into speech
+recognition, each person on their own line (demo_call.py).
 
-    python make_call_audio.py [--tts speechmatics|say]
+Needs ARCTAG_HOME, DEEPGRAM_API_KEY, SPEECHMATICS_API_KEY (environment or .env) and ffmpeg.
+
+    python make_call_audio.py [ID ...]
 """
 
 import argparse
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import wave
@@ -23,33 +25,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 HERE = Path(__file__).parent
-GAP = 0.45  # seconds between lines
-LEAD = 0.6  # seconds of silence before the first line
 RATE = 16000
-
-
-def duration(path: Path) -> float:
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
-        capture_output=True, text=True, check=True,
-    )
-    return float(out.stdout.strip())
-
-
-def silence(path: Path, seconds: float):
-    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"anullsrc=r={RATE}:cl=mono", "-t", str(seconds),
-                    path], check=True)
-
-
-def render_say(lines: list[dict], voices: dict, tmp: Path) -> list[Path]:
-    out = []
-    for i, line in enumerate(lines):
-        aiff, wav = tmp / f"l{i}.aiff", tmp / f"l{i}.wav"
-        rate = "185" if line["spk"] == "caller" else "175"
-        subprocess.run(["say", "-v", voices[line["spk"]], "-r", rate, "-o", aiff, line["text"]], check=True)
-        subprocess.run(["ffmpeg", "-v", "error", "-i", aiff, "-ar", str(RATE), "-ac", "1", wav], check=True)
-        out.append(wav)
-    return out
 
 
 async def render_speechmatics(lines: list[dict], voices: dict, tmp: Path) -> list[Path]:
@@ -91,7 +67,7 @@ async def render_speechmatics(lines: list[dict], voices: dict, tmp: Path) -> lis
 
     key = os.environ.get("SPEECHMATICS_API_KEY")
     if not key:
-        raise SystemExit("SPEECHMATICS_API_KEY is not set (environment or .env); or use --tts say")
+        raise SystemExit("SPEECHMATICS_API_KEY is not set (environment or .env)")
     async with aiohttp.ClientSession() as session:
         # one pipeline per voice, so each speaker keeps one voice
         for spk, voice in voices.items():
@@ -124,48 +100,100 @@ async def render_speechmatics(lines: list[dict], voices: dict, tmp: Path) -> lis
     return [tmp / f"l{i}.wav" for i in range(len(lines))]
 
 
+async def render_lulu(lines: list[dict], voice: str, tones: list[str], tmp: Path) -> dict[int, Path]:
+    """Lulu's lines by index, each sentence in its tone, as the live call asks for them."""
+    import re
+
+    import aiohttp
+    from voice import CLEAR, GENTLE, NORMAL, speed_for
+
+    key = os.environ.get("DEEPGRAM_API_KEY")
+    if not key:
+        raise SystemExit("DEEPGRAM_API_KEY is not set (environment or .env)")
+    by_name, out = {t.name: t for t in (NORMAL, CLEAR, GENTLE)}, {}
+    async with aiohttp.ClientSession(headers={"Authorization": f"Token {key}"}) as session:
+        for (i, line), name in zip([x for x in enumerate(lines) if x[1]["spk"] == "lulu"], tones, strict=True):
+            tone, pcm = by_name[name], b""
+            for sentence in re.split(r"(?<=[.?!]) ", line["text"]):
+                params = {"model": voice, "encoding": "linear16", "sample_rate": str(RATE), "container": "none",
+                          "speed": str(speed_for(tone, sentence)), "expressivity": str(tone.expressivity)}
+                async with session.post("https://api.deepgram.com/v2/speak", params=params,
+                                        json={"text": sentence}) as r:
+                    if r.status != 200:
+                        raise SystemExit(f"Deepgram TTS failed on line {i}: {r.status} {(await r.text())[:200]}")
+                    pcm += await r.read()
+            out[i] = tmp / f"lulu{i}.wav"
+            with wave.open(str(out[i]), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(RATE)
+                w.writeframes(pcm)
+            print(f"  lulu ({voice}, {name}) line {i}: {len(pcm) / 2 / RATE:.1f}s")
+    return out
+
+
+def level(path: Path, out: Path, target: float = -20.0) -> Path:
+    """The line at one loudness, so two voices from two services sit together."""
+    log = subprocess.run(["ffmpeg", "-hide_banner", "-i", path, "-af", "volumedetect", "-f", "null", "-"],
+                         capture_output=True, text=True, check=True).stderr
+    mean, peak = (float(log.split(f"{k}_volume: ")[1].split(" ")[0]) for k in ("mean", "max"))
+    gain = min(target - mean, -1.0 - peak)  # never into clipping
+    subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-af", f"volume={gain:.2f}dB", out], check=True)
+    return out
+
+
+def phone(path: Path, out: Path) -> float:
+    """The line as a phone carries it; its length in seconds."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-af", "highpass=f=280,lowpass=f=3500,volume=1.4",
+                    "-ar", str(RATE), "-ac", "1", "-b:a", "48k", out], check=True)
+    with wave.open(str(path)) as w:
+        return round(w.getnframes() / w.getframerate(), 2)
+
+
+def record(only: list[str]):
+    """bank_calls.json -> static/calls/<id>/<nn>-<who>.mp3 and bank_calls_timeline.json."""
+    from demo_call import rehearse
+
+    home = Path(os.environ.get("ARCTAG_HOME", HERE / "arc-tagger-c"))
+    script = json.loads((HERE / "bank_calls.json").read_text())
+    path = HERE / "bank_calls_timeline.json"
+    clips = json.loads(path.read_text()) if path.exists() else {}
+    for call in script["calls"]:
+        if only and call["id"] not in only:
+            continue
+        caller, lines = script["voices"][call["caller"]], call["lines"]
+        _, sent = asyncio.run(rehearse(call, home))
+        tones = [m["tone"] for m in sent if m["type"] == "voice_tone"]
+        folder = HERE / "static" / "calls" / call["id"]
+        shutil.rmtree(folder, ignore_errors=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            wavs = asyncio.run(render_speechmatics(lines, {"user": caller["voice"]}, tmp))
+            lulu = asyncio.run(render_lulu(lines, script["voices"]["lulu"]["voice"], tones, tmp))
+            clips[call["id"]], spoken = [], iter(tones)
+            for i, line in enumerate(lines):
+                pitch = caller.get("pitch")
+                if line["spk"] == "lulu":
+                    wavs[i] = lulu[i]
+                elif pitch:  # a second person from one voice: lower, at the same speed
+                    wavs[i] = tmp / f"p{i}.wav"
+                    subprocess.run(["ffmpeg", "-v", "error", "-i", tmp / f"l{i}.wav", "-af",
+                                    f"asetrate={int(RATE * pitch)},aresample={RATE},atempo={1 / pitch:.4f}", wavs[i]],
+                                   check=True)
+                src = f"{call['id']}/{i:02d}-{line['spk']}.mp3"
+                seconds = phone(level(wavs[i], tmp / f"v{i}.wav"), folder.parent / src)
+                clips[call["id"]].append({"src": src, "seconds": seconds, "recorded": line["text"],
+                                          **({"tone": next(spoken)} if line["spk"] == "lulu" else {})})
+        print(f"{call['id']}: {sum(c['seconds'] for c in clips[call['id']]):.1f}s of speech, {len(lines)} lines")
+    path.write_text(json.dumps({c["id"]: clips[c["id"]] for c in script["calls"] if c["id"] in clips}, indent=1) + "\n")
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--tts", choices=["speechmatics", "say"], default="speechmatics")
-    args = p.parse_args()
+    p.add_argument("ids", nargs="*", metavar="ID", help="these calls only (default: all)")
     load_dotenv(HERE / ".env")
-    script = json.loads((HERE / "call_script.json").read_text())
-    lines = script["lines"]
-    timeline, parts = [], []
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        if args.tts == "say":
-            wavs = render_say(lines, script["voices"], tmp)
-        else:
-            wavs = asyncio.run(render_speechmatics(lines, script["speechmatics_voices"], tmp))
-        gap, lead = tmp / "gap.wav", tmp / "lead.wav"
-        silence(gap, GAP)
-        silence(lead, LEAD)
-        parts.append(lead)
-        t = LEAD
-        for line, wav in zip(lines, wavs):
-            d = duration(wav)
-            words = line["text"].split()
-            weights = [len(w) + 2 for w in words]
-            total, acc, wt = sum(weights), 0.0, []
-            for w, k in zip(words, weights):
-                t0 = t + d * acc / total
-                acc += k
-                wt.append({"w": w, "t0": round(t0, 3), "t1": round(t + d * acc / total, 3)})
-            timeline.append({**line, "start": round(t, 3), "end": round(t + d, 3), "words": wt})
-            parts += [wav, gap]
-            t += d + GAP
-        listing = tmp / "list.txt"
-        listing.write_text("".join(f"file '{p}'\n" for p in parts))
-        raw = tmp / "raw.wav"
-        subprocess.run(["ffmpeg", "-v", "error", "-f", "concat", "-safe", "0", "-i", listing, "-ar", str(RATE),
-                        "-ac", "1", raw], check=True)
-        # phone band, so it sounds like a call
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-af", "highpass=f=280,lowpass=f=3500,volume=1.4",
-                        "-ar", str(RATE), "-ac", "1", "-sample_fmt", "s16", HERE / "static" / "call.wav"], check=True)
-    (HERE / "call_timeline.json").write_text(json.dumps({"duration": round(t, 3), "lines": timeline,
-                                                          "transfer": script["transfer"]}, indent=1))
-    print(f"call.wav {t:.1f}s, {len(timeline)} lines ({args.tts})")
+    record(p.parse_args().ids)
 
 
 if __name__ == "__main__":

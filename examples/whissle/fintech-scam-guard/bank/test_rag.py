@@ -26,7 +26,7 @@ needs_model = pytest.mark.skipif(not HAVE_MODEL, reason=f"no MiniLM model in {MO
 
 # (spoken, masked query, acceptable doc ids, must be top-1)
 QUERIES = [
-    ("Hi Ava. I think I left my card at the gym this morning.", {"lost-stolen-card"}, True),
+    ("Hi Lulu. I think I left my card at the gym this morning.", {"lost-stolen-card"}, True),
     ("oh wait it was in my jacket the whole time can you turn it back on", {"card-freeze"}, True),
     (
         "There's a charge on my account I don't recognise, something called ElectroHub",
@@ -247,7 +247,7 @@ def test_corpus_front_matter():
 def _values_on_file() -> set[str]:
     """Every customer value in profile.json, in the forms it is written and said.
 
-    Left out: the bank's own details, payee labels ("brother", which Ava is given anyway) and
+    Left out: the bank's own details, payee labels ("brother", which Lulu is given anyway) and
     generic words (account type and label, currency, card kind and status, language).
     """
     p = load_profile()
@@ -322,10 +322,10 @@ def test_example_questions_are_not_the_test_queries():
 
 # ids from the reference `tokenizers` library (ask_the_moon's model_server venv, 0.23.3) on the same tokenizer.json
 REFERENCE_IDS = {
-    "Hi Ava. I think I left my card at the gym this morning.": [
+    "Hi Lulu. I think I left my card at the gym this morning.": [
         101,
         7632,
-        10927,
+        21744,
         1012,
         1045,
         2228,

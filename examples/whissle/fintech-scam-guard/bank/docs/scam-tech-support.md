@@ -16,7 +16,7 @@ and then to log in to your wallet "so they can check it's safe". With access, th
 1. Disconnect the device from the internet or turn it off.
 2. Do not log in to your wallet while they are connected.
 3. Uninstall the remote-access app.
-4. Call us or ask Ava: we will freeze your card, report the scam and lock transfers for 24 hours.
+4. Call us or ask Lulu: we will freeze your card, report the scam and lock transfers for 24 hours.
 5. Change your Harborview password from a different device.
 
 Real support companies do not call you unasked, and Harborview never needs to see your screen.

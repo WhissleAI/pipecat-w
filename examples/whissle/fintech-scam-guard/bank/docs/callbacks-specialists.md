@@ -8,8 +8,8 @@ asks: Can I speak to a human being? | What hours are your staff available? | Ple
 # Specialists, opening hours and callbacks
 
 ## Who answers
-Ava, the voice assistant, answers any time. Human specialists are available 7am to 11pm Eastern,
-every day. Ask Ava for a person at any point and she will hand you over with a short summary, so you
+Lulu, the voice assistant, answers any time. Human specialists are available 7am to 11pm Eastern,
+every day. Ask Lulu for a person at any point and she will hand you over with a short summary, so you
 don't have to repeat yourself. Personal details in that summary stay masked.
 
 ## Callbacks

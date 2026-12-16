@@ -9,11 +9,11 @@ asks: Is my card active right now? | Why was my card declined? | What's the stat
 
 ## Your card
 You have one debit card, linked to your wallet. Its status, active or frozen, and its last digits
-are shown in the app under Card. Ava can tell you the status on a call; she never asks for the full
+are shown in the app under Card. Lulu can tell you the status on a call; she never asks for the full
 number. A card is usually declined because it is frozen, over its daily limit or short of balance.
 
 ## Freezing and replacing it
-You can freeze the card at any time in the app or by asking Ava; unfreezing needs your approval
+You can freeze the card at any time in the app or by asking Lulu; unfreezing needs your approval
 in the app. Replacements are free on your plan and arrive in 5 to 7 business days with a new
 number.
 

@@ -650,3 +650,12 @@ def test_fast_and_deterministic():
     strip = lambda o: {k: v for k, v in o.items() if k != "ms"}  # noqa: E731
     assert [strip(o) for o in outs_a] == [strip(o) for o in outs_b]
     assert per_turn_ms < 2.0, per_turn_ms
+
+
+def test_a_detail_given_as_proof_is_not_a_change_request():
+    from bank.assist import gives_contact_detail
+
+    link = [{"claim": "self", "field": "customer.address", "status": "verified"}]
+    assert gives_contact_detail("I live at [ADDRESS_1].", link)
+    assert not gives_contact_detail("I moved, my new address is [ADDRESS_1].", link)
+    assert not gives_contact_detail("What is the address of the branch?", [])

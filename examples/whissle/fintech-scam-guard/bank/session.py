@@ -17,7 +17,7 @@ from loguru import logger
 
 from pipecat.services.whissle.arc_tagger import is_amount
 
-from .assist import LiveAssist
+from .assist import LiveAssist, gives_contact_detail
 from .linker import _KIN, CallContext, link_update, llm_outcome, load_profile
 from .reply_check import caller_amounts
 from .stream import Record, page_details
@@ -30,7 +30,7 @@ MIN_QUERY_WORDS = 4  # shorter sentences ("Okay.", "Yes, please.") don't search
 MIN_SCORE = 0.30
 
 NAME_SPANS = {"entity.mention.person", "safety.pii.private_name"}
-NOT_NAMES = {"ava", "i", "my", "copy"}  # Ava is the assistant; the rest are Arc's misreadings
+NOT_NAMES = {"lulu", "i", "my", "copy"}  # Lulu is the assistant; the rest are Arc's misreadings
 #: Words of merchant names that mean nothing on their own in a help title.
 PLAIN_WORDS = {"online", "rent", "to", "landlord", "payroll", "corp", "coffee", "blue", "bottle", "the", "and", "of"}
 
@@ -68,7 +68,7 @@ _IDENTITY_TALK = set(
     "hi hello hey yes yeah yep sure ok okay so well um uh and it it's its that's this is i'm i am my me mine "
     "name name's here speaking calling the a on of in with was were born birthday birth date card card's "
     "debit credit visa number number's phone cell mobile account file ends ending end last four digits digit are "
-    "good morning afternoon evening ava sorry thanks thank you full first surname".split()
+    "good morning afternoon evening lulu sorry thanks thank you full first surname".split()
 )
 
 
@@ -192,7 +192,7 @@ def _surname_like(word: str) -> bool:
 
 
 class BankSession:
-    """Per call. ``screen`` is "watch" (Maria on a call with someone) or "talk" (customer ↔ Ava)."""
+    """Per call. ``screen`` is "watch" (Maria on a call with someone) or "talk" (customer ↔ Lulu)."""
 
     def __init__(self, send: Send, screen: str, profile: dict | None = None, vault=None):
         self.send = send
@@ -269,7 +269,7 @@ class BankSession:
         self.route = msg.get("route") or self.route
 
     def on_agent(self, text: str):
-        """What Ava just said (Talk): the question the customer's next words answer."""
+        """What Lulu just said (Talk): the question the customer's next words answer."""
         self._context("user").ask(text)
 
     def _context(self, speaker: str | None) -> CallContext:
@@ -416,7 +416,9 @@ class BankSession:
         hits, gated = [], None
         text = frame.text or ""
         idx = doc_index()
-        if idx and len(text.split()) >= MIN_QUERY_WORDS and not self.identity_answer(text, speaker):
+        if idx and len(text.split()) >= MIN_QUERY_WORDS and not (
+            self.identity_answer(text, speaker) or (self.screen == "talk" and gives_contact_detail(text, links))
+        ):
             scopes = ("general", "account") if self.verify.allows("account") else ("general",)
             try:
                 hits = idx.search(text, k=3, scopes=scopes)
@@ -436,12 +438,12 @@ class BankSession:
             await self.send({"type": "assist", **self.last_assist})
 
     def llm_note(self) -> str | None:
-        """For Ava's next turn, value-free: verification state, what was resolved and the
+        """For Lulu's next turn, value-free: verification state, what was resolved and the
         top suggestion. None when there's nothing new to say."""
         snap = self.verify.snapshot()
         parts = [{"none": "Identity: not verified yet.", "partial": "Identity: partly verified.",
                   "verified": "Identity: verified as the account holder (account details may be discussed).",
-                  "failed": "Identity: verification failed; don't discuss the account."}[snap["level"]]]
+                  "failed": "Identity: verification failed; don't discuss or change the account, hand off with transfer_to_human."}[snap["level"]]]
         outcomes = dict.fromkeys(filter(None, (llm_outcome(lk, self.profile) for lk in self._turn_links)))
         parts += [o[0].upper() + o[1:] + "." for o in outcomes]
         if self._just_verified:

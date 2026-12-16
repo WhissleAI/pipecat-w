@@ -1,13 +1,11 @@
-"""A live call with the wallet's guarded voice agent, from the browser's microphone.
+"""A live call with the bank's guarded voice agent, from the browser's microphone.
 
     mic ──▶ websocket transport ──▶ [Speechmatics STT] ──▶ ArcTaggerProcessor (redact) ──▶ PageSink
-        ──▶ user aggregator ──▶ [Qwen LLM] ──▶ [Speechmatics TTS] ──▶ websocket transport ──▶ speaker
+        ──▶ user aggregator ──▶ [Qwen LLM] ──▶ [Deepgram Flux TTS] ──▶ websocket transport ──▶ speaker
 
 Arc Tagger stands between the words and the agent: the LLM's context is built from the
-redacted transcriptions only, and each user turn carries Arc's read-out of it (scam,
-PII-request and other safety signals, intent, emotion) as perception, so the agent can
-act on it. The send gate reads the same turns, so pressing Send in the wallet during the
-call is checked against what was said.
+redacted transcriptions only, and each user turn carries Arc's read-out of it (intent, act,
+emotion) as perception, so the agent can act on it.
 """
 
 import array
@@ -24,9 +22,10 @@ from agent import AGENT_PROMPT, CLAIMS, POLICIES, AgentSession, MockBank
 from bank.linker import load_profile
 from bank.reply_check import ReplyCheck, agent_facts, correction
 from fastapi import WebSocket
-from gate import SendGate
 from loguru import logger
+from outcome import outcome
 from turn_guard import TurnGuard, load_arc_guard
+from voice import choose, has_tones, lulu_voice
 
 from pipecat.frames.frames import (
     ErrorFrame,
@@ -49,7 +48,6 @@ from pipecat.processors.aggregators.llm_response_universal import LLMContextAggr
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.serializers.base_serializer import FrameSerializer
 from pipecat.services.speechmatics.stt import SpeechmaticsSTTService, TurnDetectionMode
-from pipecat.services.speechmatics.tts import SpeechmaticsTTSService
 from pipecat.services.whissle.arc_tagger import (
     ArcTagger,
     ArcTaggerLibrary,
@@ -61,6 +59,10 @@ from pipecat.workers.runner import WorkerRunner
 
 Send = Callable[[dict], Awaitable[None]]
 RATE = 16000
+
+#: Qwen on Alibaba Cloud Model Studio: a fast model, no reasoning pass (the answer is spoken).
+QWEN_MODEL = "qwen3.8-flash"
+
 
 class PcmSerializer(FrameSerializer):
     """The page's wire format: binary messages are 16 kHz mono PCM16, both ways.
@@ -157,7 +159,7 @@ class AgentWords(FrameProcessor):
 
     def __init__(self, send: Send, arc: ArcTaggerProcessor | None = None,
                  agent: AgentSession | None = None, correct: Callable[[str], Awaitable[None]] | None = None,
-                 checker: ReplyCheck | None = None, **kwargs):
+                 checker: ReplyCheck | None = None, tones: bool = False, **kwargs):
         super().__init__(**kwargs)
         self._send = send
         self._arc = arc
@@ -165,6 +167,8 @@ class AgentWords(FrameProcessor):
         self._correct = correct
         self._spoken: list[str] = []
         self._checker = checker
+        self._tones = tones and agent is not None  # show the tone Arc picked for each reply
+        self._toned = False  # this reply's tone is on the page
         self._sentence: list[str] = []  # spoken words not checked yet
         self._words = 0  # words shown this call: where a sentence sits on the page
         self._checks: list = []
@@ -199,11 +203,12 @@ class AgentWords(FrameProcessor):
             logger.warning(f"reply check failed: {e}")
             return []
         if items:
-            await self._send({"type": "reply_check", "target": "ava",
+            await self._send({"type": "reply_check", "target": "lulu",
                               "items": [{**i, "start": i["start"] + at, "end": i["end"] + at} for i in items]})
         return items
 
     async def _flush(self):
+        self._toned = False
         if not self._spoken:
             return
         text, self._spoken = " ".join(self._spoken), []
@@ -221,12 +226,22 @@ class AgentWords(FrameProcessor):
         if fix and self._correct:
             await self._correct(fix)
 
+    async def _show_tone(self):
+        if self._tones and not self._toned:
+            self._toned = True
+            tone, why = choose(self._agent)
+            await self._send({"type": "voice_tone", "tone": tone.name, "why": why})
+
+    async def on_words(self, text: str):
+        self._spoken.append(text)
+        await self._send({"type": "live_agent_text", "text": text})
+        self._check(text)
+
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
         if isinstance(frame, TTSTextFrame):
-            self._spoken.append(frame.text)
-            await self._send({"type": "live_agent_text", "text": frame.text})
-            self._check(frame.text)
+            await self._show_tone()
+            await self.on_words(frame.text)
         elif isinstance(frame, TTSStoppedFrame):
             await self._flush()
         elif isinstance(frame, InterruptionFrame):
@@ -239,14 +254,12 @@ async def run_live_call(
     socket: WebSocket,
     *,
     send: Send,
-    gate: SendGate,
     make_sink: Callable[[], Any],
     arc_kwargs: dict[str, Any],
     bank: MockBank,
-    on_agent: Callable[[AgentSession | None], None] = lambda _a: None,
+    on_agent: Callable[[AgentSession], None] = lambda _a: None,
 ):
     """Run one live call on ``socket`` until the page hangs up."""
-    stt_key = os.environ["SPEECHMATICS_API_KEY"]
     transport = FastAPIWebsocketTransport(
         websocket=socket,
         params=FastAPIWebsocketParams(
@@ -258,29 +271,19 @@ async def run_live_call(
         ),
     )
     async with aiohttp.ClientSession() as session:
-        stt = SpeechmaticsSTTService(
-            api_key=stt_key,
-            sample_rate=RATE,
-            settings=SpeechmaticsSTTService.Settings(model=SpeechmaticsSTTService.Model.LINDEN_1,
-                turn_detection_mode=TurnDetectionMode.VAD, enable_partials=True),
-        )
-        arc = ArcTaggerProcessor(redact=True, vault=True, per_word=True, **arc_kwargs)
-        agent = AgentSession(bank, gate, arc.vault, send)
+        stt = speech_to_text()
+        arc = ArcTaggerProcessor(**arc_kwargs)
+        agent = AgentSession(bank, arc.vault, send)
         on_agent(agent)
         sink = await make_sink(arc)
-        # Ava's replies are read by an Arc handle of their own: the caller's stream stays the caller's
+        # Lulu's replies are read by an Arc handle of their own: the caller's stream stays the caller's
         reader = await asyncio.to_thread(ArcTagger, ArcTaggerLibrary(find_arctag_library(arc_kwargs.get("lib_path"))),
                                          arc_kwargs["model_dir"], options={"domain": "talk"})
         known = {c: [t.lower().split() for t in terms] for c, terms in (arc_kwargs.get("known_pii") or {}).items()}
         checker = ReplyCheck(load_profile(), reader, known, CLAIMS)
         agent.bank_session = getattr(sink, "bank", None)  # search_help opens account articles once verified
         llm = _llm(AGENT_PROMPT)
-        tts = SpeechmaticsTTSService(
-            api_key=stt_key,
-            aiohttp_session=session,
-            sample_rate=RATE,
-            settings=SpeechmaticsTTSService.Settings(voice=os.environ.get("AGENT_VOICE", "sarah")),
-        )
+        tts = lulu_voice(agent, session, RATE)
         context = LLMContext(tools=agent.tools())
         user_aggregator, assistant_aggregator = LLMContextAggregatorPair(context)
         guard = TurnGuard(agent, arc, send, adapter=load_arc_guard(), bank=getattr(sink, "bank", None))
@@ -297,12 +300,12 @@ async def run_live_call(
             Probe(stats, "stt"),
             arc,  # the redaction boundary: everything after it is redacted
             sink,
-            guard,  # the guard graph: which tools Ava sees this turn, and why
+            guard,  # the guard graph: which tools Lulu sees this turn, and why
             user_aggregator,
             llm,
             Probe(stats, "llm"),
             tts,
-            AgentWords(send, arc, agent, correct, checker),
+            AgentWords(send, arc, agent, correct, checker, tones=has_tones()),
             transport.output(),
             assistant_aggregator,
         ])
@@ -317,14 +320,12 @@ async def run_live_call(
 
         @transport.event_handler("on_client_connected")
         async def on_connected(_transport, _client):
-            gate.call_active = True
             await send({"type": "call_started", "mode": "live"})
             context.add_message({"role": "user", "content": "(The call just connected. Greet me in one short sentence.)"})
             await worker.queue_frames([LLMRunFrame()])
 
         @transport.event_handler("on_client_disconnected")
         async def on_disconnected(_transport, _client):
-            gate.call_active = False
             await runner.cancel()
 
         await runner.add_workers(worker)
@@ -334,14 +335,30 @@ async def run_live_call(
         finally:
             reader.close()
         await stats.tick(force=True)
-        on_agent(None)
+        await send(outcome(agent))
         logger.info("Live call ended")
 
 
-def _llm(prompt: str):
-    from guardian import QWEN_MODEL
+def speech_to_text(own_turns: bool = True) -> SpeechmaticsSTTService:
+    """One speaker's words as they are spoken. The service hears where each turn ends, or
+    (``own_turns=False``) a voice detector in the pipeline tells it."""
+    vocab = [SpeechmaticsSTTService.AdditionalVocabEntry(content=w) for w in ("Lulu", "Harborview", "ElectroHub")]
+    return SpeechmaticsSTTService(
+        api_key=os.environ["SPEECHMATICS_API_KEY"], sample_rate=RATE,
+        settings=SpeechmaticsSTTService.Settings(
+            model=SpeechmaticsSTTService.Model.LINDEN_1, turn_detection_mode=TurnDetectionMode.VAD if own_turns else TurnDetectionMode.EXTERNAL,
+            enable_partials=True, additional_vocab=vocab))
 
-    model = os.environ.get("AGENT_MODEL") or os.environ.get("GUARDIAN_MODEL")
+
+def llm_provider() -> str | None:
+    """``qwen`` (DASHSCOPE_API_KEY), ``gemini`` (GOOGLE_API_KEY) or None: no key, no calls."""
+    if os.environ.get("DASHSCOPE_API_KEY"):
+        return "qwen"
+    return "gemini" if os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY") else None
+
+
+def _llm(prompt: str, temperature: float | None = None):
+    model = os.environ.get("AGENT_MODEL")
     if os.environ.get("DASHSCOPE_API_KEY"):
         from pipecat.services.qwen.llm import QwenLLMService
 
@@ -352,6 +369,7 @@ def _llm(prompt: str):
                 model=model or QWEN_MODEL,
                 system_instruction=prompt,
                 max_tokens=200,
+                **({} if temperature is None else {"temperature": temperature}),
                 extra={"extra_body": {"enable_thinking": False}},
             ),
         )

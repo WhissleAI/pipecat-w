@@ -13,7 +13,7 @@ asks: Has my paycheck arrived? | When will my direct deposit show up? | Someone 
 - USDC sent to your wallet: within minutes.
 - Transfers from another bank: 1 to 3 business days.
 
-Ava can check your latest transactions on a call to see whether a payment has come in.
+Lulu can check your latest transactions on a call to see whether a payment has come in.
 
 ## If a payment is late
 Ask whoever is paying you for the date they sent it and the account details they used. We can only

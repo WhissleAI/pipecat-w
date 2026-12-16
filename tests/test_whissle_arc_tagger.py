@@ -252,6 +252,14 @@ class TestArcTaggerProcessor(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             self._processor(redact=True, known_pii={"nickname": ["Mo"]})
 
+    async def test_names_listed_as_not_pii_stay_readable(self):
+        arc = self._processor(redact=True, not_pii=["Lulu"], known_pii={"name": ["Maria Lopez"]})
+        down, _ = await run_test(arc, frames_to_send=[
+            TranscriptionFrame(text="Hi Lulu. My name is Maria Lopez.", user_id="u", timestamp="t")])
+        text = " ".join(f.text for f in down if isinstance(f, ArcTagsFrame))
+        self.assertIn("Lulu", text)
+        self.assertNotIn("Lopez", text)
+
     async def test_the_vault_numbers_final_masks_and_keeps_the_values_local(self):
         arc = self._processor(redact=True, vault=True, known_pii={"name": ["Maria Lopez"]})
         down, _ = await run_test(arc, frames_to_send=[

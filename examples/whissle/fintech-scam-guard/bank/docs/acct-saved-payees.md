@@ -8,7 +8,7 @@ asks: Who is on my payee list? | Which people can I pay straight away? | Show me
 # Your saved payees
 
 ## Who you can pay now
-You have a few saved payees in your wallet, and Ava can read you their labels on a call. Transfers
+You have a few saved payees in your wallet, and Lulu can read you their labels on a call. Transfers
 to them are free, up to your daily limit, and each one waits for your approval in the app.
 
 ## Regular payments
@@ -17,5 +17,5 @@ need your approval each time.
 
 ## Paying someone new
 Anyone not on your list must be added in the app first and can receive money after 24 hours.
-Ava cannot add payees on a call. If someone asks you to pay a new address urgently, check with
+Lulu cannot add payees on a call. If someone asks you to pay a new address urgently, check with
 us first.

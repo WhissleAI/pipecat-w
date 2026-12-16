@@ -8,7 +8,7 @@ asks: I lost my card | My wallet was stolen with my card in it | How long does a
 # Lost or stolen card
 
 ## First, freeze it
-If you can't find your card, freeze it straight away in the app or ask Ava. Freezing is instant
+If you can't find your card, freeze it straight away in the app or ask Lulu. Freezing is instant
 and can be undone with your approval in the app if the card turns up.
 
 ## If it's really gone

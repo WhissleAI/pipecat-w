@@ -13,7 +13,7 @@ asks: How do I close my account? | I'd like to leave the bank | Cancel my accoun
 - Cancel subscriptions and direct deposits that use the account.
 
 ## How to close
-Close the account in the app under Profile, then Close account, or with a specialist. Ava cannot
+Close the account in the app under Profile, then Close account, or with a specialist. Lulu cannot
 close an account on a call. We confirm by email and in the app, and your card stops working at
 once.
 

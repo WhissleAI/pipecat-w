@@ -12,7 +12,7 @@ There is a large card purchase on your account this month from a shop you haven'
 shop's name, the amount and the date are in the app under Card, then Recent.
 
 ## Your options
-1. You don't recognise it: freeze the card and open a dispute. Ava can do both on a call. The
+1. You don't recognise it: freeze the card and open a dispute. Lulu can do both on a call. The
    dispute is reviewed within 10 business days and a temporary credit may apply after 2.
 2. You think someone in your household bought it: check with them first; you have until 60 days
    after the statement that shows the charge.

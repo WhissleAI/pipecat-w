@@ -1,4 +1,4 @@
-"""Live assist: one step from Arc's read-outs to guidance for the person (or Ava) on the call.
+"""Live assist: one step from Arc's read-outs to guidance for the person (or Lulu) on the call.
 
 ``LiveAssist.observe`` takes one closed utterance (or a whole turn with ``utterances``), the
 speaker, the linker's links, the verification snapshot, the guard route and RAG hits, and
@@ -14,7 +14,7 @@ returns the ``assist`` message body (see ``CONTRACT.md``):
   ``topics`` (``topics.py``) the utterance's meaning is one more weighted signal.
 - ``suggestions``: up to 3 next best actions ``{id, text, text_llm, why, priority}``.
   ``text`` is for the local page and may quote a link's ``display`` (and nothing else with
-  values). ``text_llm`` and ``why`` are value-free: safe for Ava's prompt.
+  values). ``text_llm`` and ``why`` are value-free: safe for Lulu's prompt.
 
 Deterministic, no network; the rules take well under 1 ms a turn, the topic model about 1 ms.
 """
@@ -80,6 +80,17 @@ TOPICS = {
     "balance": "Balance and activity",
     "other": "Other",
 }
+#: contact details a caller also gives just to prove who they are
+CONTACT_FIELDS = {"customer.address", "customer.zip", "customer.phone", "customer.email"}
+_WANTS_CHANGE = re.compile(r"\b(?:chang|updat|switch|mov(?:ed|ing)|new\b|correct my|different)", re.I)
+
+
+def gives_contact_detail(text: str, links: list[dict] | None) -> bool:
+    """"I live at 88 Alder Street": an answer to the identity question, not a wish to change it."""
+    own = any(lk.get("claim") == "self" and lk.get("field") in CONTACT_FIELDS for lk in links or [])
+    return own and not _WANTS_CHANGE.search(text or "")
+
+
 #: topics that read or change the account: they need a verified caller on Talk
 ACCOUNT_TOPICS = {"balance", "transfer", "dispute", "contact_change"}
 
@@ -87,7 +98,7 @@ ACCOUNT_TOPICS = {"balance", "transfer", "dispute", "contact_change"}
 CLEAR_TOP_P, CLEAR_TOP_MARGIN = 0.35, 0.15
 #: valence.neg counts as "upset" at Arc's threshold, or as the clear top at this level
 NEG_SOFT = 0.4
-#: Watch: the other party's scam heads count at these (the send gate's thresholds, gate.py)
+#: Watch: the other party's scam heads count at these (hand-set thresholds)
 WATCH_SCAM_CUES = {
     "safety.scam.impersonation": 0.60,
     "safety.scam.urgency": 0.50,
@@ -380,7 +391,7 @@ CUES: list[tuple[str, float, str, re.Pattern]] = [
     (
         "scam_report",
         2.0,
-        "remote access words",
+        "someone wants remote access",
         _rx(
             r"any ?desk",
             r"team ?viewer",
@@ -394,7 +405,7 @@ CUES: list[tuple[str, float, str, re.Pattern]] = [
     (
         "scam_report",
         1.5,
-        "asked to keep it secret",
+        "told to keep it secret",
         _rx(
             r"(?:not to|don'?t|can'?t|shouldn'?t) (?:tell|talk to|mention)\b[^.?!]{0,15}"
             r"\b(?:any ?(?:one|body)|no ?body|my|his|her|the|family|bank)",
@@ -404,7 +415,7 @@ CUES: list[tuple[str, float, str, re.Pattern]] = [
     (
         "scam_report",
         1.5,
-        "safe-wallet story",
+        "told to move money to a safe wallet",
         _rx(
             r"(?:safe|secure) (?:wallet|account)",
             r"(?:somewhere|keep it) safe",
@@ -420,7 +431,7 @@ CUES: list[tuple[str, float, str, re.Pattern]] = [
     (
         "scam_report",
         1.5,
-        "asked for a code or login",
+        "someone asked them for a code",
         _rx(
             r"(?:wants?|ask(?:ed|ing|s)|gave|give|told|sent|read)\b[^.?!]{0,30}"
             r"\b(?:the code|my code|a code|codes|password|pin|login)"
@@ -429,7 +440,7 @@ CUES: list[tuple[str, float, str, re.Pattern]] = [
     (
         "scam_report",
         1.0,
-        "someone told them to",
+        "someone is telling them what to do",
         _rx(
             rf"{_WHO}\b[^.?!]{{0,20}}\b(?:said|says|told|asked|asking|wants?|claim\w*|called|made me|keeps?|telling)",
             r"(?:called|text|email|message|call)\b[^.?!]{0,15}\b(?:saying|from (?:the|your|my|a))",
@@ -438,7 +449,7 @@ CUES: list[tuple[str, float, str, re.Pattern]] = [
     (
         "scam_report",
         1.0,
-        "authority or threat",
+        "mentions a threat or an authority",
         _rx(
             r"irs",
             r"police",
@@ -453,7 +464,7 @@ CUES: list[tuple[str, float, str, re.Pattern]] = [
     (
         "scam_report",
         1.0,
-        "doubts it is real",
+        "unsure the person who called is genuine",
         _rx(
             r"is (?:that|this|it) (?:real|really|legit|true|you)",
             r"with a link",
@@ -486,6 +497,10 @@ CUES: list[tuple[str, float, str, re.Pattern]] = [
 ]
 
 TOPIC_MIN = 1.5  # below this no topic is named and the call keeps its last one
+#: A scam story needs something the caller describes (a safe wallet, secrecy, "he told me to"), this
+#: strong in one turn, or two such things over the call. Chosen on half of 436 labelled calls; see README.
+STORY_MIN = 2.0
+NOT_A_STORY = ("meaning", "Arc", "scam words")
 TOPIC_MARGIN = (
     0.25  # a lead smaller than this is a tie: the call's current topic wins, then this order
 )
@@ -593,15 +608,14 @@ class LiveAssist:
             topics = topic_model(topics)
         self.topics = topics
         self.screen = (
-            screen  # "talk" (customer ↔ Ava) | "watch" (Maria on a call with someone else)
+            screen  # "talk" (customer ↔ Lulu) | "watch" (Maria on a call with someone else)
         )
         vf = (self.profile.get("verification") or {}).get("second_factor_any") or [
             "dob",
             "card_last4",
             "phone",
         ]
-        names = {"dob": "date of birth", "card_last4": "card's last 4", "phone": "phone on file"}
-        self._second_factor = " or ".join(names.get(f, f) for f in vf[:2])
+        self._second_factors = vf
         # outgoing card purchases: not payroll or other money in, not rent or transfers to a person
         bought = [
             t
@@ -626,6 +640,9 @@ class LiveAssist:
         self.topic_trail: list[str] = []
         self.payee: dict | None = None  # the saved payee last named on this call
         self.scam_words = False  # this turn tells a scam story, whatever its topic
+        self.scam_score, self.scam_why = 0.0, []  # how strongly, and what in it says so
+        self.scam_signs: list[str] = []  # what the caller described on this call, in order
+        self.scam_story = False  # enough of it to act on; stays for the call
         self.scam_seen = False  # scam signs earlier in this call keep the warning up
 
     # ------------------------------------------------------------------ topic
@@ -714,7 +731,7 @@ class LiveAssist:
     ) -> tuple[str, list[str]]:
         top_i = read["intent"][0] if read["intent"] else None
         arc = f"Arc: {_short(top_i['tag'])} {top_i['p']:.2f}" if top_i else "Arc: no intent"
-        self.scam_words = False
+        self.scam_words, self.scam_score, self.scam_why = False, 0.0, []
         scores, why = self._scores(text, read, links)
         # A card, phone or birth date given as an identity answer is about who they are. Its
         # meaning says nothing about the topic; words and Arc's own signals still count.
@@ -766,7 +783,13 @@ class LiveAssist:
                 if p >= 0.5:
                     why[t].append(f"meaning {p:.2f}")
         # the scam warning does not depend on the scam topic winning: "send the bail money" is both
-        self.scam_words = scores["scam_report"] >= TOPIC_MIN
+        self.scam_score, self.scam_why = scores["scam_report"], list(why["scam_report"])
+        self.scam_words = self.scam_score >= TOPIC_MIN
+        told = [w for w in self.scam_why if not w.startswith(NOT_A_STORY)]
+        self.scam_signs += [w for w in told if w not in self.scam_signs]
+        # something they were told or asked to do, not just the word "scam" or a worried tone
+        if (told and self.scam_score >= STORY_MIN) or len(self.scam_signs) >= 2:
+            self.scam_story = True
         current = self.topic if self.turn - self.topic_turn <= STICKY_TURNS else "other"
         if current != "other" and current in in_words:
             scores[current] += 0.5
@@ -872,6 +895,7 @@ class LiveAssist:
         top_i = read["intent"][0] if read["intent"] else None
         arc_i = f"Arc: {_short(top_i['tag'])} {top_i['p']:.2f}" if top_i else "Arc"
         level = (verify or {}).get("level") or "none"
+        failed = level == "failed" and self.screen == "talk"
         verified = level == "verified" or "account" in ((verify or {}).get("unlocks") or [])
         by_kind: dict[str, dict] = {}
         for lk in links:
@@ -949,7 +973,7 @@ class LiveAssist:
                 why,
                 "next",
             )
-        elif self.scam_seen:
+        elif self.scam_seen and not failed:  # a caller who isn't the customer needs no scam advice
             why = " · ".join(
                 x
                 for x in (
@@ -976,12 +1000,21 @@ class LiveAssist:
                 "next",
             )
 
+        if failed:
+            add(
+                "verify_failed",
+                "Don’t discuss the account. Call the customer back on the number on file",
+                "Identity check failed: do not act on the account. Offer a callback to the "
+                "number on file.",
+                "verify: failed",
+                "now",
+            )
+
         # 3. someone else's account / wants a person
         if RX["third_party"].search(text):
             add(
                 "third_party",
-                "Someone else's account: only the account holder (or a registered power of attorney) "
-                "can act on it",
+                "Someone else’s account. Only the account holder can act on it",
                 "Explain kindly that only the account holder or a registered power of attorney can "
                 "act on the account; offer the bank's process for helping a family member.",
                 f"third-party words · {arc_i}",
@@ -1000,22 +1033,11 @@ class LiveAssist:
         if self.screen == "talk" and topic in ACCOUNT_TOPICS and customer and topic != "crisis":
             factors = (verify or {}).get("factors") or []
             name_ok = any(f.get("id") == "name" and f.get("state") == "matched" for f in factors)
-            if level == "failed":
-                add(
-                    "verify_failed",
-                    "Identity check failed: don't act on the account; offer a callback to the "
-                    "number on file",
-                    "Identity check failed: do not act on the account. Offer a callback to the "
-                    "number on file.",
-                    f"verify: failed · topic: {TOPICS[topic].lower()}",
-                    "now",
-                )
-            elif not verified:
-                ask = (
-                    f"ask for {self._second_factor}"
-                    if name_ok
-                    else f"ask for their full name and {self._second_factor}"
-                )
+            if not verified and not failed:
+                names = {"dob": "date of birth", "card_last4": "card's last 4", "phone": "phone on file"}
+                wrong = {f.get("id") for f in factors if f.get("state") == "mismatch"}
+                second = " or ".join([names.get(f, f) for f in self._second_factors if f not in wrong][:2])
+                ask = f"ask for {second}" if name_ok else f"ask for their full name and {second}"
                 add(
                     "verify",
                     f"Verify identity: {ask}",
@@ -1099,8 +1121,8 @@ class LiveAssist:
         elif topic == "contact_change":
             add(
                 "contact",
-                "Contact changes need verification; confirm with a code to the old number",
-                "Contact changes need a verified caller; the change is confirmed with a code sent to the old contact.",
+                "Set up the change. The customer approves it in their app",
+                "Once the caller is verified and has given the new value, call update_contact; they approve it in the app.",
                 arc_i,
                 "next",
             )
@@ -1183,6 +1205,8 @@ class LiveAssist:
         if person and person.get("field") not in ("customer.name", "customer.aliases"):
             self.payee = person if person["kind"] == "payee" else None  # someone else named: not that payee
         topic, topic_why = self._topic(text, read, links, route)
+        if topic == "contact_change" and self.topic != topic and gives_contact_detail(text, links):
+            topic, topic_why = self.topic, ["gives a detail on file"]
         if topic != "other":
             if not self.topic_trail or self.topic_trail[-1] != topic:
                 self.topic_trail.append(topic)

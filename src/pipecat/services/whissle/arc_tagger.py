@@ -33,6 +33,7 @@ import json
 import os
 import re
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -769,6 +770,7 @@ class ArcTaggerProcessor(FrameProcessor):
         vault: bool = False,
         mask_categories: list[str] | None = None,
         mask_codes: bool = False,
+        not_pii: list[str] | None = None,
         per_word: bool = False,
         **kwargs,
     ):
@@ -801,6 +803,8 @@ class ArcTaggerProcessor(FrameProcessor):
                 changed since the last interim are pushed again.
             mask_codes: Mask codes and PINs by rule: 4+ digit numbers that aren't
                 money, and 4+ spoken digits in a row, as ``[CODE]``. Needs ``redact``.
+            not_pii: Words that are nobody's personal details on this line, such as the
+                assistant's own name. A span made only of these is never masked.
             vault: Number the masks of final transcriptions (``[PHONE_1]``) and keep
                 their raw values in :attr:`vault`, on this machine, so local tools
                 can act on what was said without it leaving. Needs ``redact``.
@@ -829,6 +833,7 @@ class ArcTaggerProcessor(FrameProcessor):
             self._known[category] = [
                 t for t in ([_norm(w) for w in term.split()] for term in terms) if all(t)
             ]
+        self._not_pii = {_norm(w) for w in not_pii or []}
         if self._known and not redact:
             raise ValueError("known_pii needs redact=True")
         if vault and not redact:
@@ -845,6 +850,7 @@ class ArcTaggerProcessor(FrameProcessor):
         self._per_word = per_word
         self._inflight: list[str] = []  # the open utterance's words as last pushed
         self.context_words = 0  # words fed by add_context, for diagnostics
+        self._tagged, self._tag_s = 0, 0.0  # words read, and the model's time on them
         self._register_event_handler("on_tags")
         self._register_event_handler("on_context")
         # The words as heard, before masking, for code on this machine only (a customer-record
@@ -1017,6 +1023,14 @@ class ArcTaggerProcessor(FrameProcessor):
                     same += 1
 
             def run():
+                t0 = time.perf_counter()
+                try:
+                    return read()
+                finally:
+                    self._tag_s += time.perf_counter() - t0
+                    self._tagged += len(words) - (same if per_word else 0)
+
+            def read():
                 if not per_word:
                     tagger.push(words, start=start, endpoint=final)
                     return tagger.poll(), []
@@ -1077,6 +1091,11 @@ class ArcTaggerProcessor(FrameProcessor):
                 frame.perception = merge_perception(frame.perception, reading)
                 await self.broadcast_frame(PerceptionFrame, perception=reading)
 
+    @property
+    def ms_per_word(self) -> float | None:
+        """The model's average time to read one word, in milliseconds, or None before the first."""
+        return self._tag_s / self._tagged * 1000 if self._tagged else None
+
     def _redact_update(
         self, update: dict[str, Any], raw: list[str], start: int, final: bool = False
     ) -> list[dict[str, Any]]:
@@ -1084,7 +1103,10 @@ class ArcTaggerProcessor(FrameProcessor):
         del self._words[start:]
         self._words += raw
         a0 = int(update.get("a0") or 0)
-        self._spans = [s for s in self._spans if s["end"] <= a0] + list(update.get("spans") or [])
+        self._spans = [s for s in self._spans if s["end"] <= a0] + [
+            s for s in update.get("spans") or []
+            if not self._not_pii or not all(_norm(w) in self._not_pii for w in self._words[s["start"] : s["end"]])
+        ]
         words, policy = self._words, self._policy
         spans = (self._spans + known_pii_spans(words, self._known, open_end=not final)
                  if self._known else list(self._spans))

@@ -8,7 +8,7 @@ asks: I need to change the phone number you have for me | My email address is di
 # Updating your phone number or email
 
 ## On a call
-Ava can update your phone number or email on a call. The new details are masked on your device, and
+Lulu can update your phone number or email on a call. The new details are masked on your device, and
 the change waits for your approval in the Harborview Wallet app before it takes effect.
 
 ## What else to know

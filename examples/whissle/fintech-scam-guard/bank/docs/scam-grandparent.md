@@ -18,5 +18,5 @@ address to pay.
 - Don't pay bail, fines or fees in USDC, gift cards or wire transfers: real courts don't take them.
 - A request to keep it secret is a warning sign on its own.
 
-Ava will not send this kind of payment. She can report the scam, lock transfers for 24 hours and
+Lulu will not send this kind of payment. She can report the scam, lock transfers for 24 hours and
 put you through to a specialist.

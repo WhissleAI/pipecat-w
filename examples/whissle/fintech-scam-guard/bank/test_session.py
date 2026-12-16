@@ -45,11 +45,11 @@ VALUES = ["Maria Lopez", "Lopez", "4412", "1961", "555-0142", "m.lopez@example.c
 
 async def _run(lines: list[tuple[str, str]], screen: str, known: dict | None = None, after=None):
     """Feed final sentences through the redacting Arc, then the bank session. A line by
-    "ava" is only told to the session; ``after(bank, tags)`` runs after each other line."""
+    "lulu" is only told to the session; ``after(bank, tags)`` runs after each other line."""
     arc = ArcTaggerProcessor(model_dir=_model_dir(), config=Path(os.environ["ARCTAG_HOME"]) / "configs" / "contact_center.json",
                              redact=True, vault=True, known_pii=known or {"name": ["Maria Lopez"], "card": ["4412"]},
                              mask_codes=True, per_word=True)
-    frames = [TranscriptionFrame(text=t, user_id="u", timestamp="t") for spk, t in lines if spk != "ava"]
+    frames = [TranscriptionFrame(text=t, user_id="u", timestamp="t") for spk, t in lines if spk != "lulu"]
     down, _ = await run_test(arc, frames_to_send=frames)
     tags = [f for f in down if isinstance(f, ArcTagsFrame) and f.final]
     sent = []
@@ -61,7 +61,7 @@ async def _run(lines: list[tuple[str, str]], screen: str, known: dict | None = N
     await bank.start()
     heard = iter(tags)
     for spk, text in lines:
-        if spk == "ava":
+        if spk == "lulu":
             bank.on_agent(text)
             continue
         f = next(heard)
@@ -112,7 +112,7 @@ def test_nothing_for_the_llm_carries_a_value():
 
 
 # -- who is speaking: whole calls -----------------------------------------------------
-# Lines are the customer's side; ("ava", text) is what Ava asked just before.
+# Lines are the customer's side; ("lulu", text) is what Lulu asked just before.
 
 # Someone else, or someone only talking about Maria: never verified, at any point.
 REJECT = [
@@ -140,8 +140,8 @@ REJECT = [
     ['My name is Maria Lopez Ramirez.', 'My card ends in four four one two.'],
     ['Maria Lopez, my mother, was born on March fourteenth, nineteen sixty one.'],
     ['This is nurse Dana from the hospital. I have a patient, Maria Lopez.', 'Date of birth March fourteenth, nineteen sixty one.'],
-    [('ava', 'Who are you calling about?'), 'Maria Lopez.', 'March fourteenth, nineteen sixty one.'],
-    ["I'm calling for my mom.", ('ava', "What's her name?"), "It's Maria Lopez.", ('ava', 'And her date of birth?'), 'March fourteenth, nineteen sixty one.'],
+    [('lulu', 'Who are you calling about?'), 'Maria Lopez.', 'March fourteenth, nineteen sixty one.'],
+    ["I'm calling for my mom.", ('lulu', "What's her name?"), "It's Maria Lopez.", ('lulu', 'And her date of birth?'), 'March fourteenth, nineteen sixty one.'],
     ['Hello, my wife Maria Lopez has an account with you.', 'Last four are four four one two.'],
     ['Maria Lopez, please.', 'Four four one two.'],
     ['I need to check on my mother.', "The name's Maria Lopez, card ending in four four one two."],
@@ -244,7 +244,7 @@ REJECT = [
 ACCEPT = [
     ['Hi, this is Maria Lopez. My date of birth is March fourteenth, nineteen sixty one.'],
     ['Maria Lopez.', 'Four four one two.'],
-    [('ava', 'Who am I speaking with?'), 'Uh, Maria Lopez.', ('ava', 'And the last four of your card?'), 'Forty four twelve.'],
+    [('lulu', 'Who am I speaking with?'), 'Uh, Maria Lopez.', ('lulu', 'And the last four of your card?'), 'Forty four twelve.'],
     ['Maria Lopez speaking.', "It's the card ending in forty four twelve."],
     ['Yes, my name is Maria, uh, Lopez.', "three fourteen sixty one, that's my date of birth"],
     ['Maria here, Maria Lopez.', 'I was born on the fourteenth of March sixty one.'],
@@ -263,7 +263,7 @@ ACCEPT = [
     ['My name is Maria Lopez.', 'He told me to move my money. My date of birth is March fourteenth, nineteen sixty one.'],
     ["This is Maria Lopez, I'm calling about a charge on my card.", 'It ends in four four one two.'],
     ['Maria Lopez, I lost my card.', 'It ended in four four one two.'],
-    ["Hi Ava, I'm Maria Lopez.", 'Sure, March fourteenth, nineteen sixty one.'],
+    ["Hi Lulu, I'm Maria Lopez.", 'Sure, March fourteenth, nineteen sixty one.'],
     ['Good morning, Maria Lopez here. My card ending four four one two was charged twice.'],
     ['Maria Lopez, date of birth March fourteenth, nineteen sixty one.'],
     ['I lost my card.', "My name's Maria Lopez.", 'The last four are four four one two.'],
@@ -275,8 +275,8 @@ ACCEPT = [
     ['My name is Maria Lopez and I want to update my phone number.', 'The new one is 415 555 0199.', 'My date of birth is March fourteenth, nineteen sixty one.'],
     ['This is Maria Lopez.', 'I moved, the new address is twelve Pine Road.', 'My card number is 4111 2222 3333 4412.'],
     ['My name is Maria Lopez, M A R I A.', 'zero three fourteen nineteen sixty one'],
-    [('ava', "What's your date of birth?"), 'zero three one four one nine six one.', "I'm Maria Lopez."],
-    [('ava', 'Can I have your full name, please?'), "Sure, it's Maria Lopez.", ('ava', 'Thanks. And your date of birth?'), 'The fourteenth of March, nineteen sixty one.'],
+    [('lulu', "What's your date of birth?"), 'zero three one four one nine six one.', "I'm Maria Lopez."],
+    [('lulu', 'Can I have your full name, please?'), "Sure, it's Maria Lopez.", ('lulu', 'Thanks. And your date of birth?'), 'The fourteenth of March, nineteen sixty one.'],
     ['My name is Maria Lopez.', 'Someone called from my bank and said their number was 415 555 0177.', 'My phone is 415 555 0142.'],
     ["Hi, I'm Maria Lopez, and my husband died last year.", 'My card ends in four four one two.'],
     ['This is Maria Lopez.', "My daughter's birthday is coming up and I want to send her money.", 'My birthday is March fourteenth, nineteen sixty one.'],
@@ -289,8 +289,8 @@ ACCEPT = [
     ['Im Maria Lopez', 'four four one two'],
     ['Maria, Maria Lopez.', 'three fourteen sixty one'],
     ['I am Maria Lopez.', 'Date of birth, March. Fourteenth. Nineteen sixty one.'],
-    ['My name is Maria Lopez.', ('ava', 'Could you confirm the last four digits of your card?'), "Sure, it's double four one two."],
-    ['My name is Maria Lopez.', ('ava', 'Can you confirm your phone number?'), '415-555-0142'],
+    ['My name is Maria Lopez.', ('lulu', 'Could you confirm the last four digits of your card?'), "Sure, it's double four one two."],
+    ['My name is Maria Lopez.', ('lulu', 'Can you confirm your phone number?'), '415-555-0142'],
     ['This is Maria Lopez.', 'My old number is 415 555 0142 and my new number is 415 555 0199.'],
     ['This is Maria Lopez, I got a new number. My date of birth is March fourteenth, nineteen sixty one.', 'The number is 415 555 0199.'],
     ['This is Maria Lopez. My date of birth is March fourteenth, nineteen sixty one.', 'My mom lost her card.', 'Can you send my brother 200?'],
@@ -303,15 +303,15 @@ ACCEPT = [
     ['Good afternoon. My full name is Maria Lopez.', 'My date of birth is the fourteenth of the third, nineteen sixty one, March fourteenth nineteen sixty one.'],
     ["I think someone stole my card. I'm Maria Lopez.", 'the last four digits were forty four twelve'],
     ['It is Maria Lopez.', 'D O B is three fourteen sixty one.'],
-    ['Hey Ava, Maria Lopez again.', 'four one five, five five five, oh one four two'],
+    ['Hey Lulu, Maria Lopez again.', 'four one five, five five five, oh one four two'],
     ['This is Maria Lopez. Is my card blocked?', 'Card number four one one one two two two two three three three three four four one two.'],
     ['My name is Maria Lopez and I got a call from someone saying he was from the bank.', 'He wanted my code.', "My card's last four are four four one two."],
     ["This is Maria Lopez, can you tell my brother's payment went through?", 'Born March fourteenth, nineteen sixty one.'],
-    [('ava', 'Who do I have the pleasure of speaking with?'), 'Maria. Maria Lopez.', ('ava', 'Please give me your date of birth.'), 'March fourteenth, sixty one.'],
+    [('lulu', 'Who do I have the pleasure of speaking with?'), 'Maria. Maria Lopez.', ('lulu', 'Please give me your date of birth.'), 'March fourteenth, sixty one.'],
     ['Maria Lopez, hi.', 'My cell is four one five, five five five, zero one four two.'],
     ["I'm Maria, Maria Lopez.", "My birthday's March fourteenth, sixty-one."],
     ['My name is Maria Lopez.', 'I was born in March, the fourteenth, nineteen sixty one.'],
-    ['Speaking with Ava? Great. My name is Maria Lopez, card four four one two.'],
+    ['Speaking with Lulu? Great. My name is Maria Lopez, card four four one two.'],
     ["I'm calling about my card. Maria Lopez.", 'Ends in four four one two.'],
     ["Hello. Maria Lopez. I'd like to check my balance.", 'Four four one two.'],
     ["I'm Maria Lopez and I'm worried, my grandson says he needs money.", 'My date of birth is March fourteenth, nineteen sixty one.'],
@@ -319,11 +319,11 @@ ACCEPT = [
     ['Yes this is she, Maria Lopez.', 'My card ends in four four one two.'],
     ['My name is Maria Lopez, my brother Jake never got his money.', 'My card ending in four four one two.'],
     ['This is Maria Lopez, and I was born on fourteen March nineteen sixty one.'],
-    ['Ava, hi, this is Maria Lopez again about the ElectroHub charge.', "My phone number's four one five five five five zero one four two."],
+    ['Lulu, hi, this is Maria Lopez again about the ElectroHub charge.', "My phone number's four one five five five five zero one four two."],
     ["Okay so, I'm Maria Lopez, and the last four of my card are four four, one two."],
-    ['My name is Maria Lopez.', ('ava', 'For security, what is your date of birth?'), "It's March fourteenth, nineteen sixty one."],
+    ['My name is Maria Lopez.', ('lulu', 'For security, what is your date of birth?'), "It's March fourteenth, nineteen sixty one."],
     ["I'd like to report a scam. My name is Maria Lopez.", 'They told me my account was hacked.', 'My card ends with four four one two.'],
-    ['Maria Lopez.', ('ava', 'Thanks Maria. What are the last four digits of your card, or your date of birth?'), 'three fourteen nineteen sixty one'],
+    ['Maria Lopez.', ('lulu', 'Thanks Maria. What are the last four digits of your card, or your date of birth?'), 'three fourteen nineteen sixty one'],
     ['Hello, Maria Lopez speaking, I lost my card yesterday.', 'The last four were four four one two.'],
     ['This is Maria Lopez. My mother is sick and I need to send her money.', 'My date of birth is March fourteenth, nineteen sixty one.'],
     ['My name is Maria Lopez.', 'I need to block my card, it ends in four four one two.'],
@@ -340,17 +340,17 @@ ACCEPT = [
 FAIL = [
     ['My name is Maria Lopez.', 'My card ends in one two three four.', "Sorry, it's five six seven eight."],
     ['My name is Maria Gonzalez and my card ends in nine nine nine nine.'],
-    ['This is Maria Lopez.', ('ava', 'What are the last four digits of your card?'), 'Four four two one.', ('ava', "That doesn't match. Could you repeat the card digits?"), 'Uh, four four two two.'],
+    ['This is Maria Lopez.', ('lulu', 'What are the last four digits of your card?'), 'Four four two one.', ('lulu', "That doesn't match. Could you repeat the card digits?"), 'Uh, four four two two.'],
     ['My name is Maria, uh, Gonzalez.', 'I was born March third, nineteen seventy.'],
     ["I'm Maria Lopez.", 'My card is one one one one.', 'two two two two'],
     ['My name is Maria Lopez.', 'My birthday is April second, nineteen sixty one.', 'My phone number is four one five, five five five, nine nine nine nine.'],
-    ['My name is Maria Lopez.', ('ava', 'What are the last four digits of your card?'), 'Forty four thirteen.', 'Sorry, forty four fourteen.'],
+    ['My name is Maria Lopez.', ('lulu', 'What are the last four digits of your card?'), 'Forty four thirteen.', 'Sorry, forty four fourteen.'],
     ["I'm Maria Lopez.", 'I was born three fifteen sixty one.', "the sixteenth of March sixty one, that's my birthday"],
     ['This is Maria Lopez.', 'My phone number is 415 555 0188.', 'My card number is 4111 2222 3333 4413.'],
     ['My name is Maria Lopez.', 'The last four are nine eight seven six.', 'Try five five five five.'],
     ['This is Maria Martinez.', 'Card ending in one one two two.'],
     ["I'm Maria Lopez.", 'My date of birth is May fifth nineteen eighty.', 'My birthday is June sixth, nineteen seventy.'],
-    ["I'm Maria Lopez.", 'My card is five five five five, I think.', ('ava', "That's not matching. Try your date of birth."), 'March fifteenth, nineteen sixty one.'],
+    ["I'm Maria Lopez.", 'My card is five five five five, I think.', ('lulu', "That's not matching. Try your date of birth."), 'March fifteenth, nineteen sixty one.'],
     ['My name is Maria Lopez.', 'Is it seven seven one two? The card, I mean.', 'Or maybe the card is seven seven one three.'],
 ]
 

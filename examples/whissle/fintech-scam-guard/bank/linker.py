@@ -856,7 +856,7 @@ _QUOTING = set(
 )
 _LEAD = _HESITATION | set(
     "hi hello hey yes yeah yep yup sure okay ok well good morning afternoon evening there oh so "
-    "right correct of course certainly please thanks thank you ma'am sir absolutely again and ava".split()
+    "right correct of course certainly please thanks thank you ma'am sir absolutely again and lulu".split()
 )
 _SAID_AS_SELF = {"speaking", "here", "calling"}
 _NOT_A_SURNAME = (
@@ -1561,7 +1561,7 @@ class _TurnLinker:
                     and t.words[lo][:1].isupper()
                     and not t.norm[hi - 1].endswith("'s")
                 ):
-                    if not (v["status"] == "unknown" and _tokens(t.norm[lo])[:1] == ["ava"]):
+                    if not (v["status"] == "unknown" and _tokens(t.norm[lo])[:1] == ["lulu"]):
                         others.append(lo)
         cues = sorted(cues + others)
 

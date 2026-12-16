@@ -2,7 +2,7 @@
 
 Sits after the redacting Arc Tagger and before the user aggregator:
 
-- on every word (``ArcTagsFrame.word_readouts``, and Ava's words via Arc's
+- on every word (``ArcTagsFrame.word_readouts``, and Lulu's words via Arc's
   ``on_context``) it steps the Arc Guard adapters, when loaded, and sends their running
   outputs to the page; interim words that the STT revises are re-run from the state
   saved at the last good word;
@@ -20,8 +20,10 @@ from pathlib import Path
 from typing import Any
 
 from agent import AgentSession
+from bank.assist import RX
 from guard_graph import decide
 from loguru import logger
+from voice import HARD_NEWS
 
 from pipecat.frames.frames import Frame, LLMSetToolsFrame, TranscriptionFrame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
@@ -30,7 +32,7 @@ from pipecat.services.whissle.arc_tagger import ArcTaggerProcessor, ArcTagsFrame
 ADAPTERS = Path(os.environ.get("ARC_GUARD_DIR", Path(__file__).resolve().parents[4] / "arc-guard-adapters"))
 
 #: shadow: the adapters run and are shown, and the log records what the guard
-#: would have done with them, but only Arc's cues decide. enforce: the adapters decide
+#: would have done with them, but only the caller's story decides. enforce: the adapters decide
 #: too (default), and only when the artifact says it was released after evaluation.
 MODE = os.environ.get("ARC_GUARD_MODE", "enforce")
 
@@ -80,7 +82,7 @@ def adapter_released(guard) -> bool:
 
 
 def load_arc_guard():
-    """The Arc Guard adapters' runtime with its trained artifacts, or None (the graph then uses Arc's cues only)."""
+    """The Arc Guard adapters' runtime with its trained artifacts, or None (the graph then goes by the caller's story alone)."""
     runtime, artifacts = ADAPTERS / "runtime", ADAPTERS / "artifacts"
     if not (runtime / "arc_guard.py").exists() or not artifacts.exists():
         return None
@@ -102,7 +104,7 @@ class TurnGuard(FrameProcessor):
                  bank=None, **kwargs):
         super().__init__(**kwargs)
         self._agent = agent
-        self._bank = bank  # the call's BankSession: hears the route, gives Ava value-free bank state
+        self._bank = bank  # the call's BankSession: hears the route, gives Lulu value-free bank state
         self._send = send
         self._adapter = adapter  # an ArcGuard runtime (arc-guard-adapters), or None
         mode = mode or MODE
@@ -133,9 +135,13 @@ class TurnGuard(FrameProcessor):
         agent = self._agent
         agent.new_turn()
         locked = agent.bank.transfers_locked_until > time.time()
-        cues = agent.gate.cues() if agent.gate.call_active else []
-        decision = decide(cues, self._last_out if self.enforce else None, locked)
-        shadow = decide(cues, self._last_out, locked)["route"] if self._last_out and not self.enforce else None
+        told = self._bank.assist if self._bank else None
+        signs, story = (told.scam_signs, told.scam_story) if told else ([], False)
+        crisis = bool(RX["crisis"].search(frame.text or ""))
+        agent.scam_story = story
+        agent.hard_news = agent.hard_news or bool(HARD_NEWS.search(frame.text or ""))
+        decision = decide(signs, self._last_out if self.enforce else None, locked, crisis, story)
+        shadow = decide(signs, self._last_out, locked, crisis, story)["route"] if self._last_out and not self.enforce else None
         decision["shadow_route"] = shadow
         agent.guard = decision
         self.decisions.append(decision)
@@ -156,7 +162,7 @@ class TurnGuard(FrameProcessor):
         logger.info(f"guard: {decision['route']} ({decision['level']}), {len(off)} tools off"
                     + (f"; adapters (shadow) would: {shadow}" if shadow else ""))
         await self._send({"type": "guard", "route": decision["route"], "level": decision["level"],
-                          "reasons": decision["reasons"], "off": off, "flow": decision["flow"],
+                          "reasons": decision["reasons"], "signs": list(signs), "off": off, "flow": decision["flow"],
                           "adapter": _rounded(self._last_out), "shadow_route": shadow,
                           "adapter_mode": "enforce" if self.enforce else ("shadow" if self._adapter else "off")})
         return frame

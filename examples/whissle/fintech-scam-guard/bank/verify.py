@@ -5,7 +5,7 @@ last 4 digits, or the phone on file), as ``profile["verification"]`` says.
 
 Rules (CONTRACT.md "Only the customer's own speech verifies"):
 
-* Only links from speaker ``"user"`` (the customer: Talk's caller to Ava, Watch's
+* Only links from speaker ``"user"`` (the customer: Talk's caller to Lulu, Watch's
   Maria) move factors. Links from ``"caller"`` (on Watch, the other party) are
   recorded in ``said_by_caller`` and never verify anyone: a scammer who recites
   Maria's name and card digits proves only that he has them. Speaker ``None`` is

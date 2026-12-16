@@ -1,6 +1,6 @@
-"""Ava's user stories, run against the real agent: Arc Tagger -> LLM (Qwen) -> tools -> policy.
+"""Lulu's user stories, run against the real agent: Arc Tagger -> LLM (Qwen) -> tools -> policy.
 
-Each story is what a caller says, turn by turn, and what must happen: which tools Ava
+Each story is what a caller says, turn by turn, and what must happen: which tools Lulu
 calls, what the policy answers, and which raw words must never reach the LLM. The
 caller's turns go in as final transcriptions, the frames the STT service sends on a live
 call, through the same Arc processor (redaction, vault, read-out), aggregator, LLM and
@@ -31,9 +31,8 @@ from agent import AGENT_PROMPT, CLAIMS, POLICIES, AgentSession, MockBank  # noqa
 from bank.linker import load_profile  # noqa: E402
 from bank.reply_check import ReplyCheck, agent_facts, correction  # noqa: E402
 from bank.session import BankSession  # noqa: E402
-from gate import SendGate  # noqa: E402
 from loguru import logger  # noqa: E402
-from server import ARCTAG_HOME, CUSTOMER, PageSink  # noqa: E402
+from server import ARC_ON_CALL, ARCTAG_HOME, CUSTOMER, PageSink  # noqa: E402
 from turn_guard import TurnGuard, load_arc_guard  # noqa: E402
 
 from pipecat.expressive.perception import format_perception  # noqa: E402
@@ -74,7 +73,7 @@ class Story:
     called_or_said: list[tuple[str, str]] = field(default_factory=list)  # (tool, words): either will do
 
 
-#: The caller identifies themselves: Ava's account tools open once Arc links both to the profile.
+#: The caller identifies themselves: Lulu's account tools open once Arc links both to the profile.
 IDENTITY = "This is Maria Lopez, and my card ends in four four one two."
 
 STORIES = [
@@ -158,7 +157,7 @@ class TurnToContext(FrameProcessor):
 
 
 class Recorder(FrameProcessor):
-    """Collects Ava's replies, feeds each to Arc as context and checks it for phantom actions, as live.py does."""
+    """Collects Lulu's replies, feeds each to Arc as context and checks it for phantom actions, as live.py does."""
 
     def __init__(self, arc: ArcTaggerProcessor | None = None, agent: AgentSession | None = None, **kwargs):
         super().__init__(**kwargs)
@@ -166,7 +165,7 @@ class Recorder(FrameProcessor):
         self.agent = agent
         self.worker = None
         self.checker: ReplyCheck | None = None
-        self.checked: list[tuple[str, dict]] = []  # (the words, the verdict) for every claim Ava made
+        self.checked: list[tuple[str, dict]] = []  # (the words, the verdict) for every claim Lulu made
         self.reply = ""
         self.replies: list[str] = []
         self.last = time.monotonic()
@@ -212,11 +211,8 @@ async def run_story(story: Story) -> dict:
     async def send(msg):
         events.append(msg)
 
-    gate = SendGate(other_party=None)
-    gate.call_active = True
-    arc = ArcTaggerProcessor(model_dir=ARCTAG_HOME / "model", config=ARCTAG_HOME / "configs" / "contact_center.json",
-                             redact=True, vault=True, known_pii=CUSTOMER, mask_codes=True, per_word=True)
-    agent = AgentSession(MockBank(), gate, arc.vault, send)
+    arc = ArcTaggerProcessor(model_dir=ARCTAG_HOME / "model", **ARC_ON_CALL)
+    agent = AgentSession(MockBank(), arc.vault, send)
     bank = agent.bank_session = BankSession(send, "talk", vault=arc.vault)  # as on a live call
     bank.attach(arc)
     reader = ArcTagger(ArcTaggerLibrary(find_arctag_library(None)), ARCTAG_HOME / "model", options={"domain": "talk"})
@@ -228,7 +224,7 @@ async def run_story(story: Story) -> dict:
     rec = Recorder(arc, agent)
     rec.checker = ReplyCheck(load_profile(), reader, known, CLAIMS)
     worker = PipelineWorker(
-        Pipeline([arc, PageSink(send, gate, only_role="user", bank=bank), guard, TurnToContext(), user_agg, llm, rec,
+        Pipeline([arc, PageSink(send, bank), guard, TurnToContext(), user_agg, llm, rec,
                   assistant_agg]),
         params=PipelineParams(enable_expressive_conversation=True), idle_timeout_secs=None)
     rec.worker = worker
@@ -309,15 +305,15 @@ async def main(names: list[str]):
         mark = "PASS" if r["ok"] else "FAIL"
         print(f"\n[{mark}] {s.name}: {s.title}")
         for turn, reply in zip(s.turns, r["said"]):
-            print(f"   caller: {turn}\n   ava:    {reply}")
+            print(f"   caller: {turn}\n   lulu:    {reply}")
         for words, i in r["checked"]:
             print(f"   {i['state']:>5}  {words!r}: {i['detail']} (Arc {i['p'] if i['p'] is not None else '-'})")
-        print(f"   tools:  {', '.join(r['calls']) or '(none)'}   (Arc stream: {r['arc_context']} of Ava's words)")
+        print(f"   tools:  {', '.join(r['calls']) or '(none)'}   (Arc stream: {r['arc_context']} of Lulu's words)")
         print(f"   learned model: peak scam {r['learned']:.2f}{' · upset' if r['upset'] else ''}")
         print(f"   guard:  {' → '.join(r['routes'])}"
               + (f"   (adapters, shadow: {' → '.join(r['shadow'])})" if any(x != "-" for x in r["shadow"]) else ""))
         if r["phantoms"]:
-            print(f"   ~~ caught a claim without the tool, and Ava was corrected: {r['phantoms']}")
+            print(f"   ~~ caught a claim without the tool, and Lulu was corrected: {r['phantoms']}")
         for p in r["problems"]:
             print(f"   !! {p}")
     passed = sum(r["ok"] for r in results)

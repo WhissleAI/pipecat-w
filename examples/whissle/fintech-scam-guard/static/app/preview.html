@@ -29,9 +29,9 @@ main{height:calc(100% - 64px);padding:20px 28px;display:grid;grid-template-colum
 .who{flex:1} .who b{display:block;font:600 16px var(--display)} .who small{color:var(--mute);font-size:13px}
 .transcript{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px}
 .turn{max-width:88%;animation:rise .2s} .turn.right{align-self:flex-end;text-align:right}
-.turn .spk{font-size:11px;color:var(--mute);margin-bottom:3px;letter-spacing:.04em} .turn.ava .spk{color:var(--act)}
+.turn .spk{font-size:11px;color:var(--mute);margin-bottom:3px;letter-spacing:.04em} .turn.lulu .spk{color:var(--act)}
 .bubble{display:inline-block;text-align:left;padding:9px 13px;border-radius:14px;background:var(--raise);line-height:1.7}
-.turn.right .bubble{background:#1b3a2b} .turn.ava .bubble{background:#0f2b33;border:1px solid #1d4a52}
+.turn.right .bubble{background:#1b3a2b} .turn.lulu .bubble{background:#0f2b33;border:1px solid #1d4a52}
 .turn.interim .bubble{opacity:.7}
 .m{font:600 11px var(--body);color:var(--ink);background:var(--act);border-radius:6px;padding:1px 6px;letter-spacing:.03em}
 .legend{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
@@ -51,7 +51,7 @@ main{height:calc(100% - 64px);padding:20px 28px;display:grid;grid-template-colum
 <main>
   <section class="panel" aria-label="Call transcript">
     <div class="callbar"><div class="avatar" aria-hidden="true">A</div>
-      <div class="who"><b>Ava · wallet assistant</b><small>Maria is on the line</small></div></div>
+      <div class="who"><b>Lulu · wallet assistant</b><small>Maria is on the line</small></div></div>
     <div class="transcript" id="tText"></div>
     <div class="legend">
       <div class="label">Badge states · a scam caller's line</div>
@@ -76,8 +76,8 @@ highlightEntities(lg.parentElement, {speaker: fx.states_demo.speaker, final: tru
 
 function turn(who, cls) {
   const el = document.createElement("div");
-  el.className = `turn ${cls}`; el.dataset.spk = who === "ava" ? "agent" : "user";
-  el.innerHTML = `<div class="spk">${who === "ava" ? "AVA" : "MARIA"}</div><div class="bubble"></div>`;
+  el.className = `turn ${cls}`; el.dataset.spk = who === "lulu" ? "agent" : "user";
+  el.innerHTML = `<div class="spk">${who === "lulu" ? "LULU" : "MARIA"}</div><div class="bubble"></div>`;
   box.appendChild(el); return el;
 }
 
@@ -99,7 +99,7 @@ function onTags(m) {
 
 function handle(m) {
   if (m.type === "tags") return onTags(m);
-  if (m.type === "ava") { turn("ava", "ava").querySelector(".bubble").textContent = m.text; box.scrollTop = 1e9; return; }
+  if (m.type === "lulu") { turn("lulu", "lulu").querySelector(".bubble").textContent = m.text; box.scrollTop = 1e9; return; }
   applyBankMessage(m, {panels, transcript: box});
 }
 

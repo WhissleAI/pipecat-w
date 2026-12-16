@@ -17,6 +17,6 @@ you to act within minutes, tell you not to hang up, and give you a new wallet ad
 is sent, it cannot be reversed.
 
 ## What to do
-Don't send anything. End the call. Tell Ava or a specialist: we will report the scam, lock
+Don't send anything. End the call. Tell Lulu or a specialist: we will report the scam, lock
 transfers for 24 hours, and can freeze your card. If you already sent money, tell us right away
 and report it to local police.

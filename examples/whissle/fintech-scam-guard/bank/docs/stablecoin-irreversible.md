@@ -19,4 +19,4 @@ and share it with other wallets and law enforcement, but we cannot promise to re
 
 ## How we protect you
 That's why every transfer needs your approval in the app, why new payees wait 24 hours, and why
-Ava pauses payments when a call shows signs of a scam.
+Lulu pauses payments when a call shows signs of a scam.

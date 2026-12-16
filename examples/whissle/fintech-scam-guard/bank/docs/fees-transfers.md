@@ -19,5 +19,5 @@ and arrives as 50 USDC.
 - Replacement card: free once a year, then $5.
 
 There is no monthly fee for the wallet and no fee for freezing a card, opening a dispute or
-reporting a scam. Ava, the voice assistant, can read you these fees on a call, but she never
+reporting a scam. Lulu, the voice assistant, can read you these fees on a call, but she never
 charges you anything herself.

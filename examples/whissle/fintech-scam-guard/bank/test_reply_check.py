@@ -1,10 +1,9 @@
-"""Ava's replies, checked against her tool results and the record."""
+"""Lulu's replies, checked against her tool results and the record."""
 
 import asyncio
 
 import pytest
 from agent import CLAIMS, POLICIES, AgentSession, MockBank
-from gate import SendGate
 
 from bank.linker import load_profile
 from bank.reply_check import ReplyCheck, agent_facts, caller_amounts, correction, quantities
@@ -30,7 +29,7 @@ def check(text, verified=True, said=(), prepare=None):
     async def send(_):
         pass
 
-    agent = AgentSession(MockBank(), SendGate(), None, send)
+    agent = AgentSession(MockBank(), None, send)
     agent.bank_session = _Bank(verified, said)
     if prepare:
         prepare(agent)

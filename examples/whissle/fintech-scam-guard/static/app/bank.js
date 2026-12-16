@@ -13,7 +13,7 @@ const NS = "bk";
 // ---------- small helpers ----------
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const clock = s => (s == null || isNaN(s)) ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-const conf = p => p >= 0.7 ? `${NS}-hi` : p >= 0.4 ? `${NS}-mid` : "";  // the meter's colour
+const conf = () => "";  // confidence is never a colour: green, amber and red mean verified, check, stop
 const pct = p => `${Math.round(Math.max(0, Math.min(1, +p || 0)) * 100)}%`;
 const initials = name => String(name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("");
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : "";
@@ -23,7 +23,7 @@ function money(amount, currency = "USD") {
   if (!isFinite(n)) return esc(amount);
   const abs = Math.abs(n).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const sign = n < 0 ? "−" : "";
-  return currency === "USD" ? `${sign}$${abs}` : `${sign}${abs} ${esc(currency)}`;
+  return `${sign}$${abs}${currency === "USD" ? "" : ` ${esc(currency)}`}`;
 }
 
 // "intent.request_information" → "Request information"
@@ -90,13 +90,13 @@ export function renderProfile(el, msg) {
     ${notes.length ? `<ul class="${NS}-notes" aria-label="Notes">${notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
 
     ${accounts.length ? `<section class="${NS}-pf-sec"><h4>Accounts</h4><ul class="${NS}-rows">${accounts.map((a, i) => `
-      <li class="${NS}-row" data-field="accounts[${i}] accounts[${esc(a.id || i)}]">
+      <li class="${NS}-row${i ? "" : ` ${NS}-keep`}" data-field="accounts[${i}] accounts[${esc(a.id || i)}]">
         <span class="${NS}-row-main"><b>${esc(a.label || a.type)}</b><small>${esc(a.type || "")}${a.last4 ? ` <span aria-label="ending in ${esc(a.last4)}">••${esc(a.last4)}</span>` : ""}</small></span>
         <span class="${NS}-num">${money(a.balance, a.currency)}</span>
       </li>`).join("")}</ul></section>` : ""}
 
     ${cards.length ? `<section class="${NS}-pf-sec"><h4>Card</h4><ul class="${NS}-rows">${cards.map((k, i) => `
-      <li class="${NS}-row" data-field="cards[${i}] cards[${esc(k.id || i)}]">
+      <li class="${NS}-row ${NS}-keep" data-field="cards[${i}] cards[${esc(k.id || i)}]">
         <span class="${NS}-row-main"><b>${esc(k.brand)} ${esc(k.kind || "")}</b><small><span aria-label="ending in ${esc(k.last4)}">••${esc(k.last4)}</span></small></span>
         <span class="${NS}-pill ${NS}-pill-${esc(k.status || "active")}">${esc(CARD_STATUS[k.status] || cap(k.status || "active"))}</span>
       </li>`).join("")}</ul></section>` : ""}
@@ -149,6 +149,7 @@ function shortLabel(l) {
   const payee = tail.match(/^payee\s*\(([^)]+)\)/i);
   if (payee) return `payee · ${payee[1]}`;
   if (l.kind === "payee") return "payee";
+  if (tail === "account holder") return "name matches";  // giving the name proves nothing yet
   return tail || (l.status === "verified" ? "matches" : "on file");
 }
 
@@ -273,7 +274,9 @@ function apply(root, st) {
       let badge = root.querySelector(`#${CSS.escape(id)}`);
       // the other party saying the customer's details proves nothing about who they are
       const byCaller = link.speaker === "caller" && link.status === "verified";
-      const sig = `${link.status}|${link.kind}|${link.display}|${link.label || ""}|${byCaller}`;
+      // right, but said about someone else ("her card ends in ..."): it proves nothing either
+      const other = !byCaller && link.claim === "mention" && link.status === "verified";
+      const sig = `${other}|${link.status}|${link.kind}|${link.display}|${link.label || ""}|${byCaller}`;
       if (!badge) {
         badge = document.createElement("button");
         badge.type = "button"; badge.id = id;
@@ -287,11 +290,11 @@ function apply(root, st) {
         badge.dataset.sig = sig;
         const status = link.status || "info";
         const inline = ["verified", "known", "mismatch"].includes(status);
-        const ic = status === "mismatch" ? "warn" : status === "unknown" ? "q" : byCaller ? "ring" : inline ? "check" : "dot";
-        badge.className = `${NS}-badge ${NS}-g-${group} ${NS}-s-${status}${byCaller ? ` ${NS}-by-caller` : ""}${inline ? "" : ` ${NS}-badge-mini`}`;
-        badge.innerHTML = `${icon(ic)}${inline ? `<span>${esc(shortLabel(link))}${byCaller ? " · caller said" : ""}</span>` : ""}`;
+        const ic = status === "mismatch" ? "warn" : status === "unknown" ? "q" : byCaller ? "ring" : other ? "warn" : inline ? "check" : "dot";
+        badge.className = `${NS}-badge ${NS}-g-${group} ${NS}-s-${status}${byCaller || other ? ` ${NS}-by-caller` : ""}${inline ? "" : ` ${NS}-badge-mini`}`;
+        badge.innerHTML = `${icon(ic)}${inline ? `<span>${esc(other ? "not their own" : shortLabel(link))}${byCaller ? ": caller knows" : ""}</span>` : ""}`;
         const conf = link.confidence != null ? ` Confidence ${pct(link.confidence)}.` : "";
-        const said = byCaller ? "Said by the caller, so it verifies no one." : STATUS_SENTENCE[status] || "";
+        const said = byCaller ? "Said by the caller, so it verifies no one." : other ? "Right, but said about someone else. It verifies no one." : STATUS_SENTENCE[status] || "";
         badge.setAttribute("aria-label", `${link.display || shortLabel(link)}. ${said}${conf}`);
         badge.dataset.tip = link.display || shortLabel(link);
         badge.dataset.tipSub = `${said}${conf}`;
@@ -396,7 +399,7 @@ export function renderVerify(el, msg) {
   };
   part("checks").innerHTML = row(name) +
     `<li class="${NS}-group"><div class="${NS}-group-h">Plus one of</div><ol>${seconds.map(f => row(f, true)).join("")}</ol></li>` +
-    (others.length ? `<li class="${NS}-group"><div class="${NS}-group-h">Supporting details</div><ol>${others.map(f => row(f)).join("")}</ol></li>` : "");
+    (others.length ? `<li class="${NS}-group"><div class="${NS}-group-h">Also checked</div><ol>${others.map(f => row(f)).join("")}</ol></li>` : "");
 
   const unlocks = msg.unlocks || [];
   const un = part("unlock");
@@ -408,7 +411,7 @@ export function renderVerify(el, msg) {
   const said = (msg.said_by_caller || []).map(s => typeof s === "string" ? s : s.label || (s.kind === "person" ? "another name" : s.kind) || s.id).filter(Boolean);
   const sp = part("said");
   sp.hidden = !said.length;
-  sp.innerHTML = said.length ? `<b>Caller said:</b> ${esc([...new Set(said)].join(", "))}. <span>Said by the caller, doesn't verify anyone.</span>` : "";
+  sp.innerHTML = said.length ? `<b>The caller knows:</b> ${esc([...new Set(said)].join(", "))}. <span class="more">That verifies no one.</span>` : "";
 }
 
 // ---------- 4. live assist ----------
@@ -440,10 +443,10 @@ export function renderAssist(el, msg) {
       <div class="${NS}-rd-v">${xs.map((x, i) => `
         <div class="${NS}-rd-item${i || x.label === null ? ` ${NS}-rd-alt` : ""}"><span>${esc(x.label || human(x.tag))}</span>${x.p != null ? `<em>${pct(x.p)}</em>
         <span class="${NS}-meter" aria-hidden="true"><i class="${conf(x.p)}" style="width:${pct(x.p)}"></i></span>` : ""}</div>`).join("")}
-      </div></div>`).join("") || `<p class="${NS}-empty">Reads each sentence as it closes.</p>`;
+      </div></div>`).join("") || `<p class="${NS}-empty">Waiting for the first sentence.</p>`;
 
   const topic = part("topic");
-  topic.hidden = !msg.topic; topic.textContent = msg.topic_label || human(msg.topic || "");
+  topic.hidden = !msg.topic || msg.topic === "other"; topic.textContent = msg.topic_label || human(msg.topic || "");
 
   const trendText = typeof msg.trend === "string" ? msg.trend : msg.trend?.summary || msg.trend?.text;
   const tr = part("trend");
@@ -460,7 +463,7 @@ export function renderAssist(el, msg) {
       <p class="${NS}-sug-t">${esc(s.text)}</p>
       ${s.why ? `<p class="${NS}-sug-why">${esc(s.why)}</p>` : ""}
     </li>`;
-  }).join("") || `<li class="${NS}-empty">Suggestions appear as the caller speaks.</li>`;
+  }).join("") || `<li class="${NS}-empty">Waiting for the call.</li>`;
 
   const top = sugs[0];
   const live = part("live");

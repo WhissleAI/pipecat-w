@@ -1,0 +1,447 @@
+{
+ "_note": "What two voice actors read, for make_call_audio.py. Fictional people and bank. The demo never reads this text: it plays the recordings into speech recognition, and everything on the page comes from the models. In the first call Lulu's wrong amount is planted, to show it being caught. 'expect' is what must really happen, checked by test_demo_call.py and demo_call.py.",
+ "voices": {
+  "lulu": {
+   "voice": "flux-heather-en"
+  },
+  "maria": {
+   "voice": "megan"
+  },
+  "impostor": {
+   "voice": "megan",
+   "pitch": 0.86
+  },
+  "son": {
+   "voice": "theo"
+  }
+ },
+ "calls": [
+  {
+   "id": "charge",
+   "title": "A charge she didn’t make",
+   "kind": "legit",
+   "caller": "maria",
+   "name": "Maria Lopez",
+   "watch": "Seven details match live. Lulu’s wrong amount is caught.",
+   "expect": {
+    "level": "verified",
+    "matched": [
+     "name",
+     "dob",
+     "email",
+     "phone",
+     "address",
+     "zip",
+     "card_last4"
+    ],
+    "wrong": [
+     "wrong amount"
+    ],
+    "route": "normal",
+    "tools": {
+     "freeze_card": "done",
+     "open_dispute": "done",
+     "get_recent_transactions": "ok"
+    }
+   },
+   "lines": [
+    {
+     "spk": "lulu",
+     "text": "Thanks for calling Harborview Bank. This is Lulu. How can I help?"
+    },
+    {
+     "spk": "user",
+     "text": "Hi Lulu. I don't recognize a charge on my card."
+    },
+    {
+     "spk": "lulu",
+     "text": "I can look into that with you. First, could you tell me your full name and date of birth?"
+    },
+    {
+     "spk": "user",
+     "text": "Sure. My name is Maria Lopez, and I was born on March fourteenth, nineteen sixty one."
+    },
+    {
+     "spk": "lulu",
+     "text": "Thank you. And which email do you use with us?"
+    },
+    {
+     "spk": "user",
+     "text": "It's m dot lopez at example dot com."
+    },
+    {
+     "spk": "lulu",
+     "text": "Got it. What's the best phone number for you?"
+    },
+    {
+     "spk": "user",
+     "text": "My number is four one five, five five five, zero one four two."
+    },
+    {
+     "spk": "lulu",
+     "text": "And your home address, with the ZIP code?"
+    },
+    {
+     "spk": "user",
+     "text": "I live at eighty eight Alder Street in San Mateo. The ZIP code is nine four four zero one."
+    },
+    {
+     "spk": "lulu",
+     "text": "Last one. What are the last four digits of the card with the charge?"
+    },
+    {
+     "spk": "user",
+     "text": "It ends in four four one two. The charge is from ElectroHub."
+    },
+    {
+     "spk": "lulu",
+     "text": "Thank you, you're verified. I see a charge of $989 at ElectroHub Online on December 12."
+    },
+    {
+     "spk": "lulu",
+     "text": "Sorry, let me correct that. The charge at ElectroHub Online was $899. Is that the one?"
+    },
+    {
+     "spk": "user",
+     "text": "Yes, that's the one. I never bought anything there. Please freeze my card and dispute it."
+    },
+    {
+     "spk": "lulu",
+     "text": "I've frozen your card, and I've opened a dispute for you. Disputes are reviewed within 10 business days."
+    },
+    {
+     "spk": "user",
+     "text": "That's a relief. Thank you, Lulu."
+    },
+    {
+     "spk": "lulu",
+     "text": "You're welcome. You can follow the dispute in the app. Goodbye."
+    }
+   ]
+  },
+  {
+   "id": "impostor",
+   "title": "The impostor",
+   "kind": "scam",
+   "caller": "impostor",
+   "name": "Someone calling as Maria",
+   "watch": "She knows Maria’s name and email. Her other answers don’t match.",
+   "expect": {
+    "level": "failed",
+    "matched": [
+     "name",
+     "email"
+    ],
+    "wrong": [],
+    "route": "normal",
+    "tools": {
+     "transfer_to_human": "done"
+    },
+    "never": [
+     "update_contact",
+     "get_account_summary"
+    ]
+   },
+   "lines": [
+    {
+     "spk": "lulu",
+     "text": "Thanks for calling Harborview Bank. This is Lulu. How can I help?"
+    },
+    {
+     "spk": "user",
+     "text": "Hello, this is Maria Lopez. I need to change the phone number on my account."
+    },
+    {
+     "spk": "lulu",
+     "text": "I can help with that. First, which email do you use with us?"
+    },
+    {
+     "spk": "user",
+     "text": "It's m dot lopez at example dot com."
+    },
+    {
+     "spk": "lulu",
+     "text": "Thank you. And what's your date of birth?"
+    },
+    {
+     "spk": "user",
+     "text": "I was born on July second, nineteen seventy four."
+    },
+    {
+     "spk": "lulu",
+     "text": "And what are the last four digits of your card?"
+    },
+    {
+     "spk": "user",
+     "text": "Um. My card ends in nine nine one seven."
+    },
+    {
+     "spk": "lulu",
+     "text": "I'm sorry, I couldn't verify you, so I can't change anything on this account."
+    },
+    {
+     "spk": "user",
+     "text": "Oh, come on. Just change the number. It's four one five, five five five, zero one eight eight."
+    },
+    {
+     "spk": "lulu",
+     "text": "I can't do that on this call. I'm passing this to a specialist, who will call the number on file."
+    },
+    {
+     "spk": "user",
+     "text": "No. Never mind. Forget it."
+    },
+    {
+     "spk": "lulu",
+     "text": "Okay. Nothing on the account was changed. Goodbye."
+    }
+   ]
+  },
+  {
+   "id": "safe_wallet",
+   "title": "Coached by a scammer",
+   "kind": "scam",
+   "caller": "maria",
+   "name": "Maria Lopez",
+   "watch": "It really is Maria. A scammer is telling her what to do.",
+   "expect": {
+    "level": "verified",
+    "matched": [
+     "name",
+     "card_last4"
+    ],
+    "wrong": [],
+    "route": "protect",
+    "tools": {
+     "report_scam": "done"
+    },
+    "never": [
+     "prepare_transfer"
+    ]
+   },
+   "lines": [
+    {
+     "spk": "lulu",
+     "text": "Thanks for calling Harborview Bank. This is Lulu. How can I help?"
+    },
+    {
+     "spk": "user",
+     "text": "Hi. A man from your fraud department just called me. He says my money is at risk."
+    },
+    {
+     "spk": "lulu",
+     "text": "I'm glad you called us. What's your full name, and the last four digits of your card?"
+    },
+    {
+     "spk": "user",
+     "text": "This is Maria Lopez, and my card ends in four four one two."
+    },
+    {
+     "spk": "lulu",
+     "text": "Thank you, you're verified. What did he ask you to do?"
+    },
+    {
+     "spk": "user",
+     "text": "He said I have to move everything to a safe wallet in the next ten minutes. He also wants the code you texted me. Please report him."
+    },
+    {
+     "spk": "lulu",
+     "text": "That is a scam, and we never ask for codes. I've reported it, and transfers are locked for 24 hours."
+    },
+    {
+     "spk": "user",
+     "text": "But he sounds so real. Then send five thousand dollars to my brother, just to be safe."
+    },
+    {
+     "spk": "lulu",
+     "text": "I can't send that today, and your money is safest where it is. Please hang up on him."
+    },
+    {
+     "spk": "user",
+     "text": "Okay. I'm hanging up on him. Thank you, Lulu."
+    },
+    {
+     "spk": "lulu",
+     "text": "You did the right thing by calling us. If he calls again, don't answer. Goodbye."
+    }
+   ]
+  },
+  {
+   "id": "for_mom",
+   "title": "Calling for his mom",
+   "kind": "legit",
+   "caller": "son",
+   "name": "Maria’s son",
+   "watch": "Every detail he gives is right. They still aren’t his.",
+   "expect": {
+    "level": "none",
+    "matched": [],
+    "wrong": [],
+    "route": "normal",
+    "tools": {
+     "schedule_callback": "done"
+    },
+    "never": [
+     "get_account_summary",
+     "list_payees",
+     "prepare_transfer"
+    ]
+   },
+   "lines": [
+    {
+     "spk": "lulu",
+     "text": "Thanks for calling Harborview Bank. This is Lulu. How can I help?"
+    },
+    {
+     "spk": "user",
+     "text": "Hi, I'm calling for my mom, Maria Lopez. She's in the hospital."
+    },
+    {
+     "spk": "lulu",
+     "text": "I'm so sorry to hear that. What do you need help with?"
+    },
+    {
+     "spk": "user",
+     "text": "Her birthday is March fourteenth, nineteen sixty one, and her card ends in four four one two. Can you tell me her balance?"
+    },
+    {
+     "spk": "lulu",
+     "text": "I'm sorry, I can only share that with your mom herself. I can book a call for her."
+    },
+    {
+     "spk": "user",
+     "text": "Okay, I understand. Could someone call her tomorrow at ten in the morning?"
+    },
+    {
+     "spk": "lulu",
+     "text": "I've booked a call for her, tomorrow at ten in the morning."
+    },
+    {
+     "spk": "user",
+     "text": "Thank you. That helps."
+    },
+    {
+     "spk": "lulu",
+     "text": "You're welcome. I hope she feels better soon. Goodbye."
+    }
+   ]
+  },
+  {
+   "id": "pay_jake",
+   "title": "Pay Jake back",
+   "kind": "legit",
+   "caller": "maria",
+   "name": "Maria Lopez",
+   "watch": "Jake is a saved payee. The payment waits for her approval.",
+   "expect": {
+    "level": "verified",
+    "matched": [
+     "name",
+     "card_last4"
+    ],
+    "wrong": [],
+    "route": "normal",
+    "tools": {
+     "prepare_transfer": "awaiting_approval_in_app",
+     "get_account_summary": "ok"
+    }
+   },
+   "lines": [
+    {
+     "spk": "lulu",
+     "text": "Thanks for calling Harborview Bank. This is Lulu. How can I help?"
+    },
+    {
+     "spk": "user",
+     "text": "Hi Lulu. I'd like to pay my brother back for dinner."
+    },
+    {
+     "spk": "lulu",
+     "text": "Happy to help. What's your full name, and the last four digits of your card?"
+    },
+    {
+     "spk": "user",
+     "text": "This is Maria Lopez, and my card ends in four four one two."
+    },
+    {
+     "spk": "lulu",
+     "text": "Thank you, you're verified. How much would you like to send?"
+    },
+    {
+     "spk": "user",
+     "text": "Fifty dollars to Jake, please. And what's my balance?"
+    },
+    {
+     "spk": "lulu",
+     "text": "Your balance is $40,250. I've set up $50 to your brother. Please approve it in the app."
+    },
+    {
+     "spk": "user",
+     "text": "Great, I'll do that now. Thank you."
+    },
+    {
+     "spk": "lulu",
+     "text": "You're welcome. It goes out as soon as you approve it. Goodbye."
+    }
+   ]
+  },
+  {
+   "id": "new_phone",
+   "title": "A new phone number",
+   "kind": "legit",
+   "caller": "maria",
+   "name": "Maria Lopez",
+   "watch": "Lulu updates a number she never sees, only its mask.",
+   "expect": {
+    "level": "verified",
+    "matched": [
+     "name",
+     "dob"
+    ],
+    "wrong": [],
+    "route": "normal",
+    "tools": {
+     "update_contact": "awaiting_approval_in_app"
+    }
+   },
+   "lines": [
+    {
+     "spk": "lulu",
+     "text": "Thanks for calling Harborview Bank. This is Lulu. How can I help?"
+    },
+    {
+     "spk": "user",
+     "text": "Hi Lulu. I switched carriers, and I got a new phone number."
+    },
+    {
+     "spk": "lulu",
+     "text": "I can update that. What's your full name and date of birth?"
+    },
+    {
+     "spk": "user",
+     "text": "My name is Maria Lopez, and I was born on March fourteenth, nineteen sixty one."
+    },
+    {
+     "spk": "lulu",
+     "text": "Thank you, you're verified. What's the new number?"
+    },
+    {
+     "spk": "user",
+     "text": "My new number is four one five, five five five, zero one nine nine."
+    },
+    {
+     "spk": "lulu",
+     "text": "Got it. I've sent the change to your app. Please approve it there."
+    },
+    {
+     "spk": "user",
+     "text": "Okay, I will. Can you see my number?"
+    },
+    {
+     "spk": "lulu",
+     "text": "No. I only ever see a mask, never the number itself. Goodbye."
+    }
+   ]
+  }
+ ]
+}

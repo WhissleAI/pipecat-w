@@ -1,5 +1,5 @@
 {
- "_note": "Talk call replay for the bank panels. Fictional people. 'tags' messages match the page's existing shape (tokens with Arc stream start/end); 'ava' is a preview-only line for Ava's replies. All other types follow bank/CONTRACT.md.",
+ "_note": "Talk call replay for the bank panels. Fictional people. 'tags' messages match the page's existing shape (tokens with Arc stream start/end); 'lulu' is a preview-only line for Lulu's replies. All other types follow bank/CONTRACT.md.",
  "duration": 20.5,
  "events": [
   {
@@ -153,8 +153,8 @@
   {
    "t": 0.6,
    "msg": {
-    "type": "ava",
-    "text": "Hi, I'm Ava from Harborview. How can I help today?"
+    "type": "lulu",
+    "text": "Hi, I'm Lulu from Harborview. How can I help today?"
    }
   },
   {
@@ -440,7 +440,7 @@
   {
    "t": 5.0,
    "msg": {
-    "type": "ava",
+    "type": "lulu",
     "text": "Happy to help, Maria. First, what are the last four digits of your card?"
    }
   },
@@ -675,7 +675,7 @@
   {
    "t": 10.0,
    "msg": {
-    "type": "ava",
+    "type": "lulu",
     "text": "Thanks, Maria, you're verified. Which charge is it?"
    }
   },
@@ -1016,7 +1016,7 @@
   {
    "t": 15.4,
    "msg": {
-    "type": "ava",
+    "type": "lulu",
     "text": "I see $899 at ElectroHub Online on Dec 12. Shall I open a dispute?"
    }
   },
@@ -1131,7 +1131,7 @@
   {
    "t": 19.4,
    "msg": {
-    "type": "ava",
+    "type": "lulu",
     "text": "Done. Your dispute is open, and I'll text you updates."
    }
   }

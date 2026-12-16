@@ -14,7 +14,7 @@ still don't recognise it, freeze your card first so no more charges go through.
 ## Refunds and opening a dispute
 For a purchase or subscription you did make, ask the merchant for a refund first; refunds take 5 to
 10 business days to show. If they refuse, or you never made the charge, open a dispute in the app or
-with Ava within 60 days of the statement. Tell us why: not yours, charged twice, charged after you
+with Lulu within 60 days of the statement. Tell us why: not yours, charged twice, charged after you
 cancelled, or goods that never arrived or came faulty.
 
 ## What happens next
