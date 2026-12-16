@@ -71,11 +71,18 @@ async def render_speechmatics(lines: list[dict], voices: dict, tmp: Path) -> lis
     async with aiohttp.ClientSession() as session:
         # one pipeline per voice, so each speaker keeps one voice
         for spk, voice in voices.items():
-            tts = SpeechmaticsTTSService(api_key=key, aiohttp_session=session, sample_rate=RATE,
-                                         settings=SpeechmaticsTTSService.Settings(voice=voice))
+            tts = SpeechmaticsTTSService(
+                api_key=key,
+                aiohttp_session=session,
+                sample_rate=RATE,
+                settings=SpeechmaticsTTSService.Settings(voice=voice),
+            )
             collect = Collect()
-            worker = PipelineWorker(Pipeline([tts, collect]), params=PipelineParams(audio_out_sample_rate=RATE),
-                                    idle_timeout_secs=None)
+            worker = PipelineWorker(
+                Pipeline([tts, collect]),
+                params=PipelineParams(audio_out_sample_rate=RATE),
+                idle_timeout_secs=None,
+            )
             runner = WorkerRunner(handle_sigint=False)
             await runner.add_workers(worker)
             running = asyncio.create_task(runner.run())
@@ -87,7 +94,9 @@ async def render_speechmatics(lines: list[dict], voices: dict, tmp: Path) -> lis
                 await worker.queue_frame(TTSSpeakFrame(line["text"]))
                 await asyncio.wait_for(collect.done.wait(), 60)
                 if collect.error or not collect.pcm:
-                    raise SystemExit(f"Speechmatics TTS failed on line {i} ({voice}): {collect.error or 'no audio'}")
+                    raise SystemExit(
+                        f"Speechmatics TTS failed on line {i} ({voice}): {collect.error or 'no audio'}"
+                    )
                 wav = tmp / f"l{i}.wav"
                 with wave.open(str(wav), "wb") as w:
                     w.setnchannels(1)
@@ -100,7 +109,9 @@ async def render_speechmatics(lines: list[dict], voices: dict, tmp: Path) -> lis
     return [tmp / f"l{i}.wav" for i in range(len(lines))]
 
 
-async def render_lulu(lines: list[dict], voice: str, tones: list[str], tmp: Path) -> dict[int, Path]:
+async def render_lulu(
+    lines: list[dict], voice: str, tones: list[str], tmp: Path
+) -> dict[int, Path]:
     """Lulu's lines by index, each sentence in its tone, as the live call asks for them."""
     import re
 
@@ -112,15 +123,26 @@ async def render_lulu(lines: list[dict], voice: str, tones: list[str], tmp: Path
         raise SystemExit("DEEPGRAM_API_KEY is not set (environment or .env)")
     by_name, out = {t.name: t for t in (NORMAL, CLEAR, GENTLE)}, {}
     async with aiohttp.ClientSession(headers={"Authorization": f"Token {key}"}) as session:
-        for (i, line), name in zip([x for x in enumerate(lines) if x[1]["spk"] == "lulu"], tones, strict=True):
+        for (i, line), name in zip(
+            [x for x in enumerate(lines) if x[1]["spk"] == "lulu"], tones, strict=True
+        ):
             tone, pcm = by_name[name], b""
             for sentence in re.split(r"(?<=[.?!]) ", line["text"]):
-                params = {"model": voice, "encoding": "linear16", "sample_rate": str(RATE), "container": "none",
-                          "speed": str(speed_for(tone, sentence)), "expressivity": str(tone.expressivity)}
-                async with session.post("https://api.deepgram.com/v2/speak", params=params,
-                                        json={"text": sentence}) as r:
+                params = {
+                    "model": voice,
+                    "encoding": "linear16",
+                    "sample_rate": str(RATE),
+                    "container": "none",
+                    "speed": str(speed_for(tone, sentence)),
+                    "expressivity": str(tone.expressivity),
+                }
+                async with session.post(
+                    "https://api.deepgram.com/v2/speak", params=params, json={"text": sentence}
+                ) as r:
                     if r.status != 200:
-                        raise SystemExit(f"Deepgram TTS failed on line {i}: {r.status} {(await r.text())[:200]}")
+                        raise SystemExit(
+                            f"Deepgram TTS failed on line {i}: {r.status} {(await r.text())[:200]}"
+                        )
                     pcm += await r.read()
             out[i] = tmp / f"lulu{i}.wav"
             with wave.open(str(out[i]), "wb") as w:
@@ -134,19 +156,43 @@ async def render_lulu(lines: list[dict], voice: str, tones: list[str], tmp: Path
 
 def level(path: Path, out: Path, target: float = -20.0) -> Path:
     """The line at one loudness, so two voices from two services sit together."""
-    log = subprocess.run(["ffmpeg", "-hide_banner", "-i", path, "-af", "volumedetect", "-f", "null", "-"],
-                         capture_output=True, text=True, check=True).stderr
+    log = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-i", path, "-af", "volumedetect", "-f", "null", "-"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stderr
     mean, peak = (float(log.split(f"{k}_volume: ")[1].split(" ")[0]) for k in ("mean", "max"))
     gain = min(target - mean, -1.0 - peak)  # never into clipping
-    subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-af", f"volume={gain:.2f}dB", out], check=True)
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", path, "-af", f"volume={gain:.2f}dB", out], check=True
+    )
     return out
 
 
 def phone(path: Path, out: Path) -> float:
     """The line as a phone carries it; its length in seconds."""
     out.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-af", "highpass=f=280,lowpass=f=3500,volume=1.4",
-                    "-ar", str(RATE), "-ac", "1", "-b:a", "48k", out], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-i",
+            path,
+            "-af",
+            "highpass=f=280,lowpass=f=3500,volume=1.4",
+            "-ar",
+            str(RATE),
+            "-ac",
+            "1",
+            "-b:a",
+            "48k",
+            out,
+        ],
+        check=True,
+    )
     with wave.open(str(path)) as w:
         return round(w.getnframes() / w.getframerate(), 2)
 
@@ -178,15 +224,36 @@ def record(only: list[str]):
                     wavs[i] = lulu[i]
                 elif pitch:  # a second person from one voice: lower, at the same speed
                     wavs[i] = tmp / f"p{i}.wav"
-                    subprocess.run(["ffmpeg", "-v", "error", "-i", tmp / f"l{i}.wav", "-af",
-                                    f"asetrate={int(RATE * pitch)},aresample={RATE},atempo={1 / pitch:.4f}", wavs[i]],
-                                   check=True)
+                    subprocess.run(
+                        [
+                            "ffmpeg",
+                            "-v",
+                            "error",
+                            "-i",
+                            tmp / f"l{i}.wav",
+                            "-af",
+                            f"asetrate={int(RATE * pitch)},aresample={RATE},atempo={1 / pitch:.4f}",
+                            wavs[i],
+                        ],
+                        check=True,
+                    )
                 src = f"{call['id']}/{i:02d}-{line['spk']}.mp3"
                 seconds = phone(level(wavs[i], tmp / f"v{i}.wav"), folder.parent / src)
-                clips[call["id"]].append({"src": src, "seconds": seconds, "recorded": line["text"],
-                                          **({"tone": next(spoken)} if line["spk"] == "lulu" else {})})
-        print(f"{call['id']}: {sum(c['seconds'] for c in clips[call['id']]):.1f}s of speech, {len(lines)} lines")
-    path.write_text(json.dumps({c["id"]: clips[c["id"]] for c in script["calls"] if c["id"] in clips}, indent=1) + "\n")
+                clips[call["id"]].append(
+                    {
+                        "src": src,
+                        "seconds": seconds,
+                        "recorded": line["text"],
+                        **({"tone": next(spoken)} if line["spk"] == "lulu" else {}),
+                    }
+                )
+        print(
+            f"{call['id']}: {sum(c['seconds'] for c in clips[call['id']]):.1f}s of speech, {len(lines)} lines"
+        )
+    path.write_text(
+        json.dumps({c["id"]: clips[c["id"]] for c in script["calls"] if c["id"] in clips}, indent=1)
+        + "\n"
+    )
 
 
 def main():

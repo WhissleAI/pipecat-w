@@ -32,20 +32,61 @@ MIN_SCORE = 0.30
 NAME_SPANS = {"entity.mention.person", "safety.pii.private_name"}
 NOT_NAMES = {"lulu", "i", "my", "copy"}  # Lulu is the assistant; the rest are Arc's misreadings
 #: Words of merchant names that mean nothing on their own in a help title.
-PLAIN_WORDS = {"online", "rent", "to", "landlord", "payroll", "corp", "coffee", "blue", "bottle", "the", "and", "of"}
+PLAIN_WORDS = {
+    "online",
+    "rent",
+    "to",
+    "landlord",
+    "payroll",
+    "corp",
+    "coffee",
+    "blue",
+    "bottle",
+    "the",
+    "and",
+    "of",
+}
 
 Send = Callable[[dict], Awaitable[None]]
 
-_DIGIT_WORDS = {"0": ["zero", "oh"], "1": ["one"], "2": ["two"], "3": ["three"], "4": ["four"],
-                "5": ["five"], "6": ["six"], "7": ["seven"], "8": ["eight"], "9": ["nine"]}
-_TENS = {"2": "twenty", "3": "thirty", "4": "forty", "5": "fifty", "6": "sixty", "7": "seventy", "8": "eighty",
-         "9": "ninety"}
-_TEENS = {"10": "ten", "11": "eleven", "12": "twelve", "13": "thirteen", "14": "fourteen", "15": "fifteen",
-          "16": "sixteen", "17": "seventeen", "18": "eighteen", "19": "nineteen"}
+_DIGIT_WORDS = {
+    "0": ["zero", "oh"],
+    "1": ["one"],
+    "2": ["two"],
+    "3": ["three"],
+    "4": ["four"],
+    "5": ["five"],
+    "6": ["six"],
+    "7": ["seven"],
+    "8": ["eight"],
+    "9": ["nine"],
+}
+_TENS = {
+    "2": "twenty",
+    "3": "thirty",
+    "4": "forty",
+    "5": "fifty",
+    "6": "sixty",
+    "7": "seventy",
+    "8": "eighty",
+    "9": "ninety",
+}
+_TEENS = {
+    "10": "ten",
+    "11": "eleven",
+    "12": "twelve",
+    "13": "thirteen",
+    "14": "fourteen",
+    "15": "fifteen",
+    "16": "sixteen",
+    "17": "seventeen",
+    "18": "eighteen",
+    "19": "nineteen",
+}
 
 
 def _say_pair(two: str) -> str | None:
-    """"44" -> "forty four", "12" -> "twelve"; None for 0x (said digit by digit)."""
+    """ "44" -> "forty four", "12" -> "twelve"; None for 0x (said digit by digit)."""
     if two in _TEENS:
         return _TEENS[two]
     if two[0] in _TENS:
@@ -55,7 +96,10 @@ def _say_pair(two: str) -> str | None:
 
 def _spoken(digits: str) -> list[str]:
     """Common ways a caller says a digit string: digit by digit (zero or oh), and in pairs."""
-    out = [" ".join(_DIGIT_WORDS[d][0] for d in digits), " ".join(_DIGIT_WORDS[d][-1] for d in digits)]
+    out = [
+        " ".join(_DIGIT_WORDS[d][0] for d in digits),
+        " ".join(_DIGIT_WORDS[d][-1] for d in digits),
+    ]
     if len(digits) == 4:
         a, b = _say_pair(digits[:2]), _say_pair(digits[2:])
         if a and b:
@@ -92,39 +136,90 @@ def known_pii(profile: dict) -> dict[str, list[str]]:
     names = [c["name"], *c.get("aliases", []), *c["name"].split()]
     for p in profile.get("payees", []):
         names.append(p["name"])
-        if p.get("relation") in ("brother", "sister", "mother", "father", "son", "daughter", "friend"):
+        if p.get("relation") in (
+            "brother",
+            "sister",
+            "mother",
+            "father",
+            "son",
+            "daughter",
+            "friend",
+        ):
             names.append(p["name"].split()[0])  # people: the first name alone too
-    cards = [k["last4"] for k in profile.get("cards", [])] + [a["last4"] for a in profile.get("accounts", []) if a.get("last4")]
+    cards = [k["last4"] for k in profile.get("cards", [])] + [
+        a["last4"] for a in profile.get("accounts", []) if a.get("last4")
+    ]
     phone = "".join(ch for ch in c.get("phone", "") if ch.isdigit())
     y, m, d = c["dob"].split("-")
-    month = ["", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
-             "november", "december"][int(m)]
+    month = [
+        "",
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ][int(m)]
     day = int(d)
-    day_word = {1: "first", 2: "second", 3: "third", 5: "fifth", 8: "eighth", 9: "ninth", 12: "twelfth"}.get(
-        day, None) or (_TEENS.get(str(day), "") + "th" if 10 <= day <= 19 else str(day))
+    day_word = {
+        1: "first",
+        2: "second",
+        3: "third",
+        5: "fifth",
+        8: "eighth",
+        9: "ninth",
+        12: "twelfth",
+    }.get(day, None) or (_TEENS.get(str(day), "") + "th" if 10 <= day <= 19 else str(day))
     year_words = f"nineteen {_say_pair(y[2:])}" if y.startswith("19") else y
-    dob = [c["dob"], f"{int(m)}/{day}/{y}", f"{m}/{d}/{y}", f"{month} {day} {y}", f"{month} {day_word} {year_words}",
-           f"{day_word} of {month} {year_words}", f"{day_word} of {month} in {year_words}",
-           f"{month} {day_word} {_say_pair(y[2:])}", f"{month} {day} {y[2:]}", f"{int(m)}/{day}/{y[2:]}",
-           f"{month} {day}th {y}", f"{day_word} of {month} {_say_pair(y[2:])}", f"{day_word} of {month} in {_say_pair(y[2:])}"]
+    dob = [
+        c["dob"],
+        f"{int(m)}/{day}/{y}",
+        f"{m}/{d}/{y}",
+        f"{month} {day} {y}",
+        f"{month} {day_word} {year_words}",
+        f"{day_word} of {month} {year_words}",
+        f"{day_word} of {month} in {year_words}",
+        f"{month} {day_word} {_say_pair(y[2:])}",
+        f"{month} {day} {y[2:]}",
+        f"{int(m)}/{day}/{y[2:]}",
+        f"{month} {day}th {y}",
+        f"{day_word} of {month} {_say_pair(y[2:])}",
+        f"{day_word} of {month} in {_say_pair(y[2:])}",
+    ]
     day_pair = _say_pair(f"{day:02d}") or _DIGIT_WORDS[str(day)][0]  # "three fourteen sixty one"
     month_said = _TEENS.get(str(int(m))) or _DIGIT_WORDS[str(int(m))][0]
     dob += [f"{month_said} {day_pair} {year_words}", f"{month_said} {day_pair} {_say_pair(y[2:])}"]
     street = c.get("address", "").split(",")[0]
     num, _, rest = street.partition(" ")
-    address = [street] + ([f"{_say_pair(num)} {rest}"] if len(num) == 2 and _say_pair(num) else []) + [c.get("address", "")]
+    address = (
+        [street]
+        + ([f"{_say_pair(num)} {rest}"] if len(num) == 2 and _say_pair(num) else [])
+        + [c.get("address", "")]
+    )
     email = c.get("email", "")
     user, _, host = email.partition("@")
     return {
         "name": sorted(set(n for n in names if n), key=len, reverse=True),
         "card": [x for last4 in dict.fromkeys(cards) for x in [last4, *_spoken(last4)]]
-        + [x for k in profile.get("cards", []) if k.get("number") for x in _card_forms(k["number"])],
+        + [
+            x for k in profile.get("cards", []) if k.get("number") for x in _card_forms(k["number"])
+        ],
         "phone": [phone, f"{phone[:3]} {phone[3:6]} {phone[6:]}", *_spoken(phone)] if phone else [],
-        "email": [email, f"{user.replace('.', ' dot ')} at {host.replace('.', ' dot ')}"] if email else [],
-        "address": [a for a in address if a] + ([c["zip"], *_spoken(c["zip"])] if c.get("zip") else []),
+        "email": [email, f"{user.replace('.', ' dot ')} at {host.replace('.', ' dot ')}"]
+        if email
+        else [],
+        "address": [a for a in address if a]
+        + ([c["zip"], *_spoken(c["zip"])] if c.get("zip") else []),
         "gov_id": _id_forms(c.get("id", "")),
         "dob": dob,
     }
+
 
 _INDEX = None  # one document index per process: the embeddings load once
 
@@ -149,12 +244,30 @@ def page_profile(profile: dict) -> dict:
     return {
         "type": "profile",
         "bank": {"name": profile["bank"]["name"], "app": profile["bank"]["app"]},
-        "customer": {k: c.get(k) for k in ("name", "id", "segment", "member_since", "preferred_name",
-                                           "risk_flags", "notes")},
-        "accounts": [{k: a.get(k) for k in ("label", "type", "currency", "balance", "last4")}
-                     for a in profile.get("accounts", [])],
-        "cards": [{k: k_.get(k) for k in ("brand", "kind", "last4", "status")} for k_ in profile.get("cards", [])],
-        "payees": [{k: p.get(k) for k in ("id", "label", "name", "relation")} for p in profile.get("payees", [])],
+        "customer": {
+            k: c.get(k)
+            for k in (
+                "name",
+                "id",
+                "segment",
+                "member_since",
+                "preferred_name",
+                "risk_flags",
+                "notes",
+            )
+        },
+        "accounts": [
+            {k: a.get(k) for k in ("label", "type", "currency", "balance", "last4")}
+            for a in profile.get("accounts", [])
+        ],
+        "cards": [
+            {k: k_.get(k) for k in ("brand", "kind", "last4", "status")}
+            for k_ in profile.get("cards", [])
+        ],
+        "payees": [
+            {k: p.get(k) for k in ("id", "label", "name", "relation")}
+            for p in profile.get("payees", [])
+        ],
         "recent": profile.get("transactions", [])[:3],
         "details": page_details(profile),
     }
@@ -173,7 +286,10 @@ def _values(profile: dict) -> list[str]:
     merchants = [t["merchant"].lower() for t in profile.get("transactions", [])]
     words = {w for m in merchants for w in re.findall(r"\w+", m)} - PLAIN_WORDS
     known = [v for forms in known_pii(profile).values() for v in forms]
-    return [v.lower() for v in {*merchants, *words, *known, *(p["name"] for p in profile.get("payees", []))}]
+    return [
+        v.lower()
+        for v in {*merchants, *words, *known, *(p["name"] for p in profile.get("payees", []))}
+    ]
 
 
 _NAME_LEAD = re.compile(
@@ -187,7 +303,7 @@ def _name_pattern(name: str, flags: int = 0) -> re.Pattern:
 
 
 def _surname_like(word: str) -> bool:
-    w = word.strip(".,?!;:\"()")
+    w = word.strip('.,?!;:"()')
     return w[:1].isupper() and w[1:].islower() and w.lower() not in NOT_NAMES
 
 
@@ -243,14 +359,28 @@ class BankSession:
             return
         self._live.add(speaker)
         off = {i["id"] for i in items if i["state"] == "off"}
-        for i in items:  # speech recognition often corrects a word in its next update: red waits for that
+        for i in (
+            items
+        ):  # speech recognition often corrects a word in its next update: red waits for that
             if i["state"] == "off" and i["id"] not in self._off:
                 i["state"] = "matching"
         self._off = off
         keep = ("id", "label", "have", "need", "unit", "state")
-        await self.send({"type": "verify_live", "speaker": speaker, "items": [{k: i[k] for k in keep} for i in items]})
-        await self.send({"type": "entities", "speaker": speaker, "final": False,
-                         "items": [{**lk, "start": lk["start"] + lo, "end": lk["end"] + lo} for lk in links]})
+        await self.send(
+            {
+                "type": "verify_live",
+                "speaker": speaker,
+                "items": [{k: i[k] for k in keep} for i in items],
+            }
+        )
+        await self.send(
+            {
+                "type": "entities",
+                "speaker": speaker,
+                "final": False,
+                "items": [{**lk, "start": lk["start"] + lo, "end": lk["end"] + lo} for lk in links],
+            }
+        )
 
     async def start(self):
         await self.send(page_profile(self.profile))
@@ -258,10 +388,21 @@ class BankSession:
 
     def identity_answer(self, text: str, speaker: str | None) -> bool:
         """Was the sentence just read only the customer's own details, matching the file (Talk)?"""
-        own = [lk for lk in self._turn_links if lk.get("claim") == "self" and lk["status"] == "verified"]
-        if self.screen != "talk" or speaker != "user" or not own or len(own) != len(self._turn_links):
+        own = [
+            lk
+            for lk in self._turn_links
+            if lk.get("claim") == "self" and lk["status"] == "verified"
+        ]
+        if (
+            self.screen != "talk"
+            or speaker != "user"
+            or not own
+            or len(own) != len(self._turn_links)
+        ):
             return False
-        rest = [w for w in re.findall(r"[a-z']+", re.sub(r"\[[A-Z_0-9]+\]", " ", text or "").lower())]
+        rest = [
+            w for w in re.findall(r"[a-z']+", re.sub(r"\[[A-Z_0-9]+\]", " ", text or "").lower())
+        ]
         return all(w in _IDENTITY_TALK for w in rest)
 
     def on_guard(self, msg: dict):
@@ -292,7 +433,7 @@ class BankSession:
                 parts = parts[-n:] if i == 0 else parts[:n]
             if len(parts) != n:
                 parts = ["[?]"] * n
-            tail = text[len(text.rstrip(".,?!;:")):]
+            tail = text[len(text.rstrip(".,?!;:")) :]
             words += [*parts[:-1], parts[-1] + tail]
         return words
 
@@ -308,7 +449,9 @@ class BankSession:
 
     def _note_names(self, spans: list[dict], tokens: list[dict], words: list[str], lo: int):
         """Person names of this turn with words Arc left readable, for ``scrub``."""
-        masked = {k for t in tokens if t.get("action") == "mask" for k in range(t["start"], t["end"])}
+        masked = {
+            k for t in tokens if t.get("action") == "mask" for k in range(t["start"], t["end"])
+        }
         self._names, found = [], []
 
         def ends(k: int) -> bool:
@@ -321,11 +464,18 @@ class BankSession:
             # Arc may stop at the first name: "Carlos | Rivera told me"
             while b < len(words) and words[b - 1][-1:].isalpha() and _surname_like(words[b]):
                 b += 1
-            while a > 1 and _surname_like(words[a - 1]) and words[a - 1][-1:].isalpha() and not ends(a - 2):
+            while (
+                a > 1
+                and _surname_like(words[a - 1])
+                and words[a - 1][-1:].isalpha()
+                and not ends(a - 2)
+            ):
                 a -= 1
             found.append((a, b))
         for k in range(1, len(words)):  # names Arc missed: "my friend Tom", "my name is Dana"
-            if _surname_like(words[k]) and _NAME_LEAD.search(" ".join(words[max(0, k - 4) : k]).lower()):
+            if _surname_like(words[k]) and _NAME_LEAD.search(
+                " ".join(words[max(0, k - 4) : k]).lower()
+            ):
                 found.append((k, k + 1))
         for a, b in found:
             if is_amount(words[max(a, 0) : b], words[b] if b < len(words) else ""):
@@ -333,7 +483,7 @@ class BankSession:
             run: list[str] = []
             for k in range(max(a, 0), b + 1):
                 if k < b and k + lo not in masked:
-                    run.append(re.sub(r"['\u2019]s$", "", words[k].strip(".,?!;:\"()")))
+                    run.append(re.sub(r"['\u2019]s$", "", words[k].strip('.,?!;:"()')))
                     continue
                 name = " ".join(w for w in run if w)
                 if name and name.lower() not in NOT_NAMES:
@@ -350,8 +500,10 @@ class BankSession:
         for part in re.split(r"(\[[^\[\]]*\])", text):  # odd parts are masks
             if not part.startswith("["):
                 for rx in patterns:
-                    part = "".join(p if p == "[NAME]" else rx.sub("[NAME]", p)
-                                   for p in re.split(r"(\[NAME\])", part))
+                    part = "".join(
+                        p if p == "[NAME]" else rx.sub("[NAME]", p)
+                        for p in re.split(r"(\[NAME\])", part)
+                    )
             out.append(part)
         return "".join(out)
 
@@ -372,15 +524,20 @@ class BankSession:
         tokens = frame.tokens or []
         lo = tokens[0]["start"] if tokens else 0
         hi = tokens[-1]["end"] if tokens else 0
-        spans = [s for s in upd.get("spans") or []
-                 if s.get("family") in LINK_FAMILIES and lo <= s.get("start", -1) < max(hi, lo + 1)]
+        spans = [
+            s
+            for s in upd.get("spans") or []
+            if s.get("family") in LINK_FAMILIES and lo <= s.get("start", -1) < max(hi, lo + 1)
+        ]
         words = self._raw_words(tokens)
         originals = self._originals(spans, words, lo)
         self._note_names(spans, tokens, words, lo)
         self.last_hits = []
         context = self._context(speaker)
         try:
-            links = link_update(spans, originals, self.profile, speaker, words=words, offset=lo, context=context)
+            links = link_update(
+                spans, originals, self.profile, speaker, words=words, offset=lo, context=context
+            )
         except Exception as e:  # a bad span must not end the call
             logger.warning(f"linking failed: {e}")
             links = []
@@ -405,7 +562,9 @@ class BankSession:
             self._live.discard(speaker)
             self._off = set()
             if not links:
-                await self.send({"type": "entities", "speaker": speaker, "final": True, "items": []})
+                await self.send(
+                    {"type": "entities", "speaker": speaker, "final": True, "items": []}
+                )
             await self.send({"type": "verify_live", "speaker": speaker, "items": []})
         snap = self.verify.snapshot()
         self._just_verified = snap["level"] == "verified" and self._level != "verified"
@@ -416,8 +575,13 @@ class BankSession:
         hits, gated = [], None
         text = frame.text or ""
         idx = doc_index()
-        if idx and len(text.split()) >= MIN_QUERY_WORDS and not (
-            self.identity_answer(text, speaker) or (self.screen == "talk" and gives_contact_detail(text, links))
+        if (
+            idx
+            and len(text.split()) >= MIN_QUERY_WORDS
+            and not (
+                self.identity_answer(text, speaker)
+                or (self.screen == "talk" and gives_contact_detail(text, links))
+            )
         ):
             scopes = ("general", "account") if self.verify.allows("account") else ("general",)
             try:
@@ -430,8 +594,15 @@ class BankSession:
                 gated = "Verify the caller to open account documents"
             self.last_hits = hits
             if hits:  # "okay, one moment" finds nothing: the last articles stay up
-                await self.send({"type": "rag", "speaker": speaker, "query_masked": text,
-                                 "hits": hits, "gated": gated})
+                await self.send(
+                    {
+                        "type": "rag",
+                        "speaker": speaker,
+                        "query_masked": text,
+                        "hits": hits,
+                        "gated": gated,
+                    }
+                )
 
         for utt in upd.get("utterances") or []:
             self.last_assist = self.assist.observe(utt, speaker, links, snap, self.route, hits)
@@ -441,19 +612,32 @@ class BankSession:
         """For Lulu's next turn, value-free: verification state, what was resolved and the
         top suggestion. None when there's nothing new to say."""
         snap = self.verify.snapshot()
-        parts = [{"none": "Identity: not verified yet.", "partial": "Identity: partly verified.",
-                  "verified": "Identity: verified as the account holder (account details may be discussed).",
-                  "failed": "Identity: verification failed; don't discuss or change the account, hand off with transfer_to_human."}[snap["level"]]]
-        outcomes = dict.fromkeys(filter(None, (llm_outcome(lk, self.profile) for lk in self._turn_links)))
+        parts = [
+            {
+                "none": "Identity: not verified yet.",
+                "partial": "Identity: partly verified.",
+                "verified": "Identity: verified as the account holder (account details may be discussed).",
+                "failed": "Identity: verification failed; don't discuss or change the account, hand off with transfer_to_human.",
+            }[snap["level"]]
+        ]
+        outcomes = dict.fromkeys(
+            filter(None, (llm_outcome(lk, self.profile) for lk in self._turn_links))
+        )
         parts += [o[0].upper() + o[1:] + "." for o in outcomes]
         if self._just_verified:
-            parts.append("If the caller asked for something before the check, do it now with your tools.")
+            parts.append(
+                "If the caller asked for something before the check, do it now with your tools."
+            )
         if self.last_assist and self.last_assist.get("suggestions"):
             step = self.last_assist["suggestions"][0]["text_llm"]
             if self._value_free(step):
                 parts.append("Suggested next step: " + step)
         if self.last_hits:
-            open_hits = [h["title"] for h in self.last_hits if not h.get("locked") and self._value_free(h["title"])]
+            open_hits = [
+                h["title"]
+                for h in self.last_hits
+                if not h.get("locked") and self._value_free(h["title"])
+            ]
             if open_hits:
                 parts.append("Relevant help articles: " + "; ".join(open_hits[:2]) + ".")
         return " ".join(parts)

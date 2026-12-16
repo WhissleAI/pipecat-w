@@ -82,11 +82,13 @@ TOPICS = {
 }
 #: contact details a caller also gives just to prove who they are
 CONTACT_FIELDS = {"customer.address", "customer.zip", "customer.phone", "customer.email"}
-_WANTS_CHANGE = re.compile(r"\b(?:chang|updat|switch|mov(?:ed|ing)|new\b|correct my|different)", re.I)
+_WANTS_CHANGE = re.compile(
+    r"\b(?:chang|updat|switch|mov(?:ed|ing)|new\b|correct my|different)", re.I
+)
 
 
 def gives_contact_detail(text: str, links: list[dict] | None) -> bool:
-    """"I live at 88 Alder Street": an answer to the identity question, not a wish to change it."""
+    """ "I live at 88 Alder Street": an answer to the identity question, not a wish to change it."""
     own = any(lk.get("claim") == "self" and lk.get("field") in CONTACT_FIELDS for lk in links or [])
     return own and not _WANTS_CHANGE.search(text or "")
 
@@ -1034,9 +1036,15 @@ class LiveAssist:
             factors = (verify or {}).get("factors") or []
             name_ok = any(f.get("id") == "name" and f.get("state") == "matched" for f in factors)
             if not verified and not failed:
-                names = {"dob": "date of birth", "card_last4": "card's last 4", "phone": "phone on file"}
+                names = {
+                    "dob": "date of birth",
+                    "card_last4": "card's last 4",
+                    "phone": "phone on file",
+                }
                 wrong = {f.get("id") for f in factors if f.get("state") == "mismatch"}
-                second = " or ".join([names.get(f, f) for f in self._second_factors if f not in wrong][:2])
+                second = " or ".join(
+                    [names.get(f, f) for f in self._second_factors if f not in wrong][:2]
+                )
                 ask = f"ask for {second}" if name_ok else f"ask for their full name and {second}"
                 add(
                     "verify",
@@ -1098,7 +1106,9 @@ class LiveAssist:
                 "info",
             )
         elif topic == "transfer":
-            payee = by_kind.get("payee") or self.payee  # named before the identity check: still the same payment
+            payee = (
+                by_kind.get("payee") or self.payee
+            )  # named before the identity check: still the same payment
             if payee and payee.get("status") == "known":
                 add(
                     "confirm_payee",
@@ -1203,7 +1213,9 @@ class LiveAssist:
         self.turn += 1
         person = next((lk for lk in links if lk.get("kind") in ("payee", "person")), None)
         if person and person.get("field") not in ("customer.name", "customer.aliases"):
-            self.payee = person if person["kind"] == "payee" else None  # someone else named: not that payee
+            self.payee = (
+                person if person["kind"] == "payee" else None
+            )  # someone else named: not that payee
         topic, topic_why = self._topic(text, read, links, route)
         if topic == "contact_change" and self.topic != topic and gives_contact_detail(text, links):
             topic, topic_why = self.topic, ["gives a detail on file"]

@@ -62,23 +62,97 @@ def details(profile: dict) -> list[Detail]:
     year, month, day = c["dob"].split("-")
     names = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     out = [
-        Detail("name", "Full name", " ".join(_name_tokens(c["name"])), c["name"], "person", "customer.name", "names"),
-        Detail("dob", "Date of birth", c["dob"], f"{names[int(month)]} {int(day)}, {year}", "date", "customer.dob", "parts"),
+        Detail(
+            "name",
+            "Full name",
+            " ".join(_name_tokens(c["name"])),
+            c["name"],
+            "person",
+            "customer.name",
+            "names",
+        ),
+        Detail(
+            "dob",
+            "Date of birth",
+            c["dob"],
+            f"{names[int(month)]} {int(day)}, {year}",
+            "date",
+            "customer.dob",
+            "parts",
+        ),
     ]
     for i, k in enumerate(profile.get("cards", [])):
         shown = f"{k['brand']} ••{k['last4']}"
-        out.append(Detail("card_last4", "Card digits", k["last4"], shown, "card", f"cards[{i}].last4"))
+        out.append(
+            Detail("card_last4", "Card digits", k["last4"], shown, "card", f"cards[{i}].last4")
+        )
         if k.get("number"):
-            out.append(Detail("card_last4", "Card number", _digits(k["number"]), shown, "card", f"cards[{i}].last4"))
-    out.append(Detail("phone", "Phone number", _digits(c.get("phone"))[-10:], c.get("phone", ""), "phone", "customer.phone"))
-    out.append(Detail("email", "Email", c.get("email", "").lower(), c.get("email", ""), "email", "customer.email", "letters"))
-    out.append(Detail("address", "Address", c.get("address", "").split(",")[0].lower(), c.get("address", ""),
-                      "address", "customer.address", "parts"))
-    out.append(Detail("zip", "ZIP code", c.get("zip", ""), c.get("zip", ""), "address", "customer.zip"))
-    out.append(Detail("customer_id", "Customer ID", _digits(c.get("id")), c.get("id", ""), "account", "customer.id"))
+            out.append(
+                Detail(
+                    "card_last4",
+                    "Card number",
+                    _digits(k["number"]),
+                    shown,
+                    "card",
+                    f"cards[{i}].last4",
+                )
+            )
+    out.append(
+        Detail(
+            "phone",
+            "Phone number",
+            _digits(c.get("phone"))[-10:],
+            c.get("phone", ""),
+            "phone",
+            "customer.phone",
+        )
+    )
+    out.append(
+        Detail(
+            "email",
+            "Email",
+            c.get("email", "").lower(),
+            c.get("email", ""),
+            "email",
+            "customer.email",
+            "letters",
+        )
+    )
+    out.append(
+        Detail(
+            "address",
+            "Address",
+            c.get("address", "").split(",")[0].lower(),
+            c.get("address", ""),
+            "address",
+            "customer.address",
+            "parts",
+        )
+    )
+    out.append(
+        Detail("zip", "ZIP code", c.get("zip", ""), c.get("zip", ""), "address", "customer.zip")
+    )
+    out.append(
+        Detail(
+            "customer_id",
+            "Customer ID",
+            _digits(c.get("id")),
+            c.get("id", ""),
+            "account",
+            "customer.id",
+        )
+    )
     for i, a in enumerate(profile.get("accounts", [])):
-        out.append(Detail("account", "Account digits", a["last4"], f"{a['label']} ••{a['last4']}", "account",
-                          f"accounts[{i}].last4"))
+        out.append(
+            Detail(
+                "account",
+                "Account digits",
+                a["last4"],
+                f"{a['label']} ••{a['last4']}",
+                "account",
+                f"accounts[{i}].last4",
+            )
+        )
     return [d for d in out if d.value]  # fmt: skip
 
 
@@ -94,13 +168,23 @@ def page_details(profile: dict) -> list[dict]:
 
 
 #: What a number is about -> the details it may be.
-_ABOUT = {"card": {"card_last4"}, "phone": {"phone"}, "account": {"account"}, "zip": {"zip"}, "customer_id": {"customer_id"}}
+_ABOUT = {
+    "card": {"card_last4"},
+    "phone": {"phone"},
+    "account": {"account"},
+    "zip": {"zip"},
+    "customer_id": {"customer_id"},
+}
 
 
 def _question(prompt: str | None) -> str:
     """The sentences of ``prompt`` that ask for something: "your account is safe" asks nothing."""
     said = re.split(r"(?<=[.?!])\s+", (prompt or "").lower())
-    return " ".join(s for s in said if "?" in s or re.search(r"\b(?:tell|give|share|confirm|verify|need|read)\b", s))
+    return " ".join(
+        s
+        for s in said
+        if "?" in s or re.search(r"\b(?:tell|give|share|confirm|verify|need|read)\b", s)
+    )
 
 
 def _about(words: list[str]) -> str | None:
@@ -132,7 +216,9 @@ class Record:
         self._names = [(_name_tokens(p["name"]), p) for p in profile.get("payees", [])]
         self._merchants = {_tuple(t["merchant"]): t for t in profile.get("transactions", [])}
 
-    def read(self, words: list[str], prompt: str | None = None, new_contact=frozenset()) -> list[dict]:
+    def read(
+        self, words: list[str], prompt: str | None = None, new_contact=frozenset()
+    ) -> list[dict]:
         """Progress on every detail these words touch. ``prompt``: the question they answer.
 
         Each item: ``id``, ``label``, ``have``, ``need``, ``unit``, ``state`` ("matching",
@@ -234,7 +320,14 @@ class Record:
             j = k + 2 if toks[k + 1 : k + 2] == ["the"] else k + 1
             b = k - 1 if k and toks[k - 1] == "of" else k
             after = _day_from(toks[j : j + 2])
-            before = next((x for n in (2, 1) if b - n >= 0 and (x := _day_from(toks[b - n : b])) and x[1] == n), None)
+            before = next(
+                (
+                    x
+                    for n in (2, 1)
+                    if b - n >= 0 and (x := _day_from(toks[b - n : b])) and x[1] == n
+                ),
+                None,
+            )
             end = k + 1
             if after and not (before and b < k):
                 got["day"] = after[0]
@@ -255,7 +348,14 @@ class Record:
                         used.append(i)
                         break
         elif about:  # "three fourteen sixty one", or the year first
-            k = next((k for k in range(said[-1] + 1 if said else 0, len(toks)) if _is_numeric_token(toks[k])), None)
+            k = next(
+                (
+                    k
+                    for k in range(said[-1] + 1 if said else 0, len(toks))
+                    if _is_numeric_token(toks[k])
+                ),
+                None,
+            )
             if k is None:
                 return []
             y = _year_at(toks, k, century)
@@ -300,7 +400,11 @@ class Record:
                 i += 1
                 continue
             j, last = i, i
-            while j < n and (_digit_word(words[j]) or _tokens(words[j])[:1] and _tokens(words[j])[0] in _HESITATION):
+            while j < n and (
+                _digit_word(words[j])
+                or _tokens(words[j])[:1]
+                and _tokens(words[j])[0] in _HESITATION
+            ):
                 last = j if _digit_word(words[j]) else last
                 j += 1
             run = [t for w in words[i : last + 1] for t in _tokens(w) if t not in _HESITATION]
@@ -320,7 +424,9 @@ class Record:
             i = last + 1
         return out
 
-    def _against(self, digits: str, ids: set | None, start: int, end: int, sure: bool) -> list[dict]:
+    def _against(
+        self, digits: str, ids: set | None, start: int, end: int, sure: bool
+    ) -> list[dict]:
         fits, near = [], []
         for d in self.details:
             if d.unit != "digits" or (ids and d.id not in ids):
@@ -335,7 +441,11 @@ class Record:
         if fits:
             # "4" fits the last four and the whole number: the shorter one, until a digit tells
             have, d = min(fits, key=lambda x: len(x[1].value))
-            return [self._item(d, have, len(d.value), start, end)] if sure or have >= BLIND_DIGITS else []
+            return (
+                [self._item(d, have, len(d.value), start, end)]
+                if sure or have >= BLIND_DIGITS
+                else []
+            )
         if sure and near:
             have, d = max(near, key=lambda x: x[0])
             return [self._item(d, have, len(d.value), start, end, True)]
@@ -345,7 +455,12 @@ class Record:
         if "email" not in self._by:
             return []
         d = self._by["email"][0]
-        said = [{"at": "@", "dot": ".", "underscore": "_", "dash": "-"}.get(w.lower().strip(".,?!"), w.lower()) for w in words]
+        said = [
+            {"at": "@", "dot": ".", "underscore": "_", "dash": "-"}.get(
+                w.lower().strip(".,?!"), w.lower()
+            )
+            for w in words
+        ]
         told = next((i for i, w in enumerate(words) if re.match(r"e-?mail", w.lower())), None)
         best = (0, 0, 0)
         for i in range(len(words)):

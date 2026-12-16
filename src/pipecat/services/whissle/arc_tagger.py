@@ -244,7 +244,7 @@ class ArcTagger:
                     }
                 )
             elif isinstance(config, (str, os.PathLike)) and Path(config).is_file():
-                data = json.loads(Path(config).read_text())
+                data = json.loads(Path(config).read_text(encoding="utf-8"))
                 text = json.dumps(
                     {
                         k: v
@@ -367,7 +367,19 @@ def is_clock_time(words: list[str]) -> bool:
     )
 
 
-_DIGIT_WORDS = {"zero", "oh", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"}
+_DIGIT_WORDS = {
+    "zero",
+    "oh",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+}
 
 
 _DIGIT_FILLERS = {"to", "too", "for"}  # "two" and "four" as ASR often writes them
@@ -471,8 +483,15 @@ def known_pii_spans(
             if open_end and n > 1:
                 for k in range(1, n):  # the term's first k words end the stream
                     if len(norm) >= k and norm[len(norm) - k :] == term[:k]:
-                        spans.append({"family": "pii", "type": tag, "start": len(norm) - k,
-                                      "end": len(norm), "src": "known"})
+                        spans.append(
+                            {
+                                "family": "pii",
+                                "type": tag,
+                                "start": len(norm) - k,
+                                "end": len(norm),
+                                "src": "known",
+                            }
+                        )
     return spans
 
 
@@ -538,7 +557,11 @@ def checked_mask(
     if kind.startswith("safety.pii.card_account_number") and digit_count(words) < 4:
         # "zero x7 a" (an address read aloud) can't be a card; "ending in 4…" may still grow
         return mask if growing else None
-    if kind.startswith("safety.pii.date_of_birth") and len(words) == 1 and not re.search(r"\d.*[/-]|\d{4}", text):
+    if (
+        kind.startswith("safety.pii.date_of_birth")
+        and len(words) == 1
+        and not re.search(r"\d.*[/-]|\d{4}", text)
+    ):
         return mask if growing else None
     return mask
 
@@ -605,7 +628,9 @@ def _readout(index: int, word: str, poll: dict[str, Any]) -> dict[str, Any]:
         "n_words": poll.get("n_words"),
         "a0": poll.get("a0"),
         "current": {k: v for k, v in (poll.get("current") or {}).items() if k != "text"},
-        "utterances": [{k: v for k, v in u.items() if k != "text"} for u in poll.get("utterances") or []],
+        "utterances": [
+            {k: v for k, v in u.items() if k != "text"} for u in poll.get("utterances") or []
+        ],
         "spans": [{k: v for k, v in x.items() if k != "text"} for x in poll.get("spans") or []],
         "events": [{k: v for k, v in e.items() if k != "text"} for e in poll.get("events") or []],
     }
@@ -930,6 +955,8 @@ class ArcTaggerProcessor(FrameProcessor):
 
     async def _push_context(self, raw: list[str], speaker: str):
         tagger, start, per_word = self._tagger, self._committed, self._per_word
+        if tagger is None:
+            return
         words = [{"w": w, "spk": speaker} for w in raw]
 
         def run():
@@ -950,9 +977,13 @@ class ArcTaggerProcessor(FrameProcessor):
         self._committed = start + len(raw)
         self.context_words += len(raw)
         if self._redact:
-            self._redact_update(update, raw, start, final=False)  # keeps words and spans in step; no vault
+            self._redact_update(
+                update, raw, start, final=False
+            )  # keeps words and spans in step; no vault
         if polls:  # read-outs of the context words, without text, for listeners that follow the whole stream
-            await self._call_event_handler("on_context", speaker, [_readout(i, "", u) for i, u in polls])
+            await self._call_event_handler(
+                "on_context", speaker, [_readout(i, "", u) for i, u in polls]
+            )
 
     async def reset(self):
         """Forget the stream, e.g. when a new call starts."""
@@ -1007,13 +1038,17 @@ class ArcTaggerProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
     async def _tag(self, frame: TranscriptionFrame | InterimTranscriptionFrame, *, final: bool):
-        speaker = frame.speaker.label if getattr(frame, "speaker", None) else None
+        speaker = frame.speaker.label if frame.speaker else None
         raw = frame.text.split()
         words: list[Any] = [{"w": w, "spk": speaker} if speaker is not None else w for w in raw]
         if not words:
             return
         async with self._lock:
             tagger = self._tagger
+            if tagger is None:  # closed while this waited its turn
+                if self._redact:  # never let an untagged transcription through
+                    frame.text = "[REDACTED]"
+                return
             start = self._committed
             per_word = self._per_word
             if per_word:  # push only what changed since the last interim, one word at a time
@@ -1060,9 +1095,21 @@ class ArcTaggerProcessor(FrameProcessor):
             readouts = []
             for index, poll in polls:
                 tok = next((t for t in tokens if t["start"] <= index < t["end"]), None)
-                word = tok["text"] if tok else ("" if self._redact else raw[index - start] if 0 <= index - start < len(raw) else "")
+                word = (
+                    tok["text"]
+                    if tok
+                    else (
+                        ""
+                        if self._redact
+                        else raw[index - start]
+                        if 0 <= index - start < len(raw)
+                        else ""
+                    )
+                )
                 readouts.append(_readout(index, word, poll))
-            if final and self._pending_context:  # the caller's turn closed: the agent's words follow it
+            if (
+                final and self._pending_context
+            ):  # the caller's turn closed: the agent's words follow it
                 pending, self._pending_context = self._pending_context, []
                 for text, who in pending:
                     await self._push_context(text.split(), who)
@@ -1104,17 +1151,29 @@ class ArcTaggerProcessor(FrameProcessor):
         self._words += raw
         a0 = int(update.get("a0") or 0)
         self._spans = [s for s in self._spans if s["end"] <= a0] + [
-            s for s in update.get("spans") or []
-            if not self._not_pii or not all(_norm(w) in self._not_pii for w in self._words[s["start"] : s["end"]])
+            s
+            for s in update.get("spans") or []
+            if not self._not_pii
+            or not all(_norm(w) in self._not_pii for w in self._words[s["start"] : s["end"]])
         ]
         words, policy = self._words, self._policy
-        spans = (self._spans + known_pii_spans(words, self._known, open_end=not final)
-                 if self._known else list(self._spans))
+        spans = (
+            self._spans + known_pii_spans(words, self._known, open_end=not final)
+            if self._known
+            else list(self._spans)
+        )
         if self._mask_codes:
-            masked = [(x["start"], x["end"]) for x in spans if (span_action(x, policy) or ("",))[0] == "mask"]
+            masked = [
+                (x["start"], x["end"])
+                for x in spans
+                if (span_action(x, policy) or ("",))[0] == "mask"
+            ]
             # a code span yields to what the model already masked ("0199" of a phone number)
-            spans = spans + [c for c in code_spans(words)
-                             if not any(c["start"] < hi and lo < c["end"] for lo, hi in masked)]
+            spans = spans + [
+                c
+                for c in code_spans(words)
+                if not any(c["start"] < hi and lo < c["end"] for lo, hi in masked)
+            ]
             spans = grow_digit_masks(words, spans, policy) + spans  # first: one mask per number
         n = len(words)
         vault = self._vault if final else None  # interim values are half-heard: never kept
@@ -1124,7 +1183,10 @@ class ArcTaggerProcessor(FrameProcessor):
             base = min([start, a0, n] + [x["start"] for x in spans if x["end"] > min(start, a0)])
             for t in redact_tokens(words, spans, policy, max(0, base), n):
                 if t.get("action") == "mask":
-                    item = (t["text"].rstrip(_PUNCT), " ".join(w.strip(_PUNCT) for w in words[t["start"] : t["end"]]))
+                    item = (
+                        t["text"].rstrip(_PUNCT),
+                        " ".join(w.strip(_PUNCT) for w in words[t["start"] : t["end"]]),
+                    )
                     for k in range(t["start"], t["end"]):
                         whole[k] = item
 
@@ -1138,8 +1200,11 @@ class ArcTaggerProcessor(FrameProcessor):
                         # numbered by the whole span's value (a span cut by lo/hi is not a new value),
                         # and only the caller's new words number one: earlier words (the agent's
                         # context too) reuse an existing number or stay a plain mask
-                        numbered = (vault.token(full_mask, value) if t["start"] >= start
-                                    else vault.peek(full_mask, value) or full_mask)
+                        numbered = (
+                            vault.token(full_mask, value)
+                            if t["start"] >= start
+                            else vault.peek(full_mask, value) or full_mask
+                        )
                         t["text"] = numbered + t["text"][len(mask) :]
             return tokens
 
@@ -1158,6 +1223,8 @@ class ArcTaggerProcessor(FrameProcessor):
                     utt["text"] = tokens_text(tok(lo, hi))
                 else:
                     utt["text"] = ""
-        if "redacted_text" in update:  # the library's own: re-render, so local rules apply to it too
+        if (
+            "redacted_text" in update
+        ):  # the library's own: re-render, so local rules apply to it too
             update["redacted_text"] = tokens_text(tok(min(a0, n), n))
         return tok(start, n)

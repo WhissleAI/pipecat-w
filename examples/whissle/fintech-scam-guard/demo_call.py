@@ -68,7 +68,9 @@ PATIENCE = 12.0  # the longest Lulu's next line waits for her model
 PAUSE = 0.8  # quiet this long ends a turn: longer than the breath between two sentences
 
 #: Lulu's words are recorded, so only what she does is asked of the model.
-DECIDE = AGENT_PROMPT + """
+DECIDE = (
+    AGENT_PROMPT
+    + """
 
 On this call your replies are spoken by a recorded voice, so your words are not used: only your tool \
 calls are. The assistant lines are what that voice said for you. Read what the caller just said as the \
@@ -76,6 +78,7 @@ answer to its last line. When a request now has everything its tool needs, call 
 words first: for example, the voice asked for the new number and the caller gave [PHONE_1], so call \
 update_contact. Don't look things up that nobody asked \
 about. Once the call is with a specialist, or the caller drops the request, call no more tools. When no tool is needed, answer only: okay."""
+)
 
 
 def load_calls() -> dict[str, dict]:
@@ -83,7 +86,9 @@ def load_calls() -> dict[str, dict]:
     clips = json.loads((HERE / "bank_calls_timeline.json").read_text())
     calls = {}
     for call in json.loads((HERE / "bank_calls.json").read_text())["calls"]:
-        lines = [{**line, **clip} for line, clip in zip(call["lines"], clips[call["id"]], strict=True)]
+        lines = [
+            {**line, **clip} for line, clip in zip(call["lines"], clips[call["id"]], strict=True)
+        ]
         for line in lines:  # an edited line needs its audio again
             assert line["text"] == line["recorded"], f"re-render {call['id']}: {line['text']}"
         calls[call["id"]] = {**call, "lines": lines}
@@ -130,7 +135,9 @@ class PhoneLine(FrameProcessor):
             chunk, self._audio = self._audio[:STEP], self._audio[STEP:]
             if chunk and not self._audio:
                 self._said.set()
-            await self.push_frame(InputAudioRawFrame(audio=chunk.ljust(STEP, b"\0"), sample_rate=RATE, num_channels=1))
+            await self.push_frame(
+                InputAudioRawFrame(audio=chunk.ljust(STEP, b"\0"), sample_rate=RATE, num_channels=1)
+            )
             n += 1
             late = time.monotonic() - t0 - n * 0.02
             if late > 0.2:  # a busy moment: carry on from here, never send a burst to catch up
@@ -167,8 +174,11 @@ class Heard(FrameProcessor):
 
 
 #: "I'm updating that now", "I'll book that": the model says it acts. Not an offer or a question.
-PROMISE = re.compile(r"\b(i'm|i am|i'll|i will)\s+(now\s+)?(updat|chang|book|schedul|freez|report|prepar|send|set|open|fil|pass|transfer)"
-                     r"|\bi can (book|do|update|change) (that|this|it)\b", re.I)
+PROMISE = re.compile(
+    r"\b(i'm|i am|i'll|i will)\s+(now\s+)?(updat|chang|book|schedul|freez|report|prepar|send|set|open|fil|pass|transfer)"
+    r"|\bi can (book|do|update|change) (that|this|it)\b",
+    re.I,
+)
 
 
 def unkept(said: str) -> bool:
@@ -211,16 +221,33 @@ class Decisions(FrameProcessor):
             self._context.set_tool_choice("auto")
             said, promised = self._text, unkept(self._text)
             settled = any(TOOL_KINDS.get(t) != "read" for t in self._agent.done_tools)
-            if not self._acted and not self._told and (promised or ("?" not in said and not settled)):
+            if (
+                not self._acted
+                and not self._told
+                and (promised or ("?" not in said and not settled))
+            ):
                 self._told = self._calling = True  # the next run belongs to this decision
                 if promised:
                     self._context.set_tool_choice("required")
                 await self.push_frame(frame, direction)
-                await self.push_frame(LLMMessagesAppendFrame(messages=[{"role": "user", "content":
-                    f'(Bank: you answered "{said.strip()}" but called no tool, so nothing was done. ' + (
-                        "Call it now.)" if promised else "If the caller just asked for something a tool can do now, "
-                        "call it. If not, answer: okay.)")}],
-                    run_llm=True), FrameDirection.UPSTREAM)
+                await self.push_frame(
+                    LLMMessagesAppendFrame(
+                        messages=[
+                            {
+                                "role": "user",
+                                "content": f'(Bank: you answered "{said.strip()}" but called no tool, so nothing was done. '
+                                + (
+                                    "Call it now.)"
+                                    if promised
+                                    else "If the caller just asked for something a tool can do now, "
+                                    "call it. If not, answer: okay.)"
+                                ),
+                            }
+                        ],
+                        run_llm=True,
+                    ),
+                    FrameDirection.UPSTREAM,
+                )
                 return
             self.done_for = self._started
             await self._on_done(time.monotonic() - self._started)
@@ -267,33 +294,89 @@ async def set_up(call_send, arc, make_sink, reader, known, adapter=None):
     await bank.start()
     guard = TurnGuard(agent, arc, call_send, adapter=adapter, bank=bank)
     checker = ReplyCheck(load_profile(), reader, known, CLAIMS)
-    return agent, make_sink(bank), guard, HeardLulu(call_send, arc, agent, checker=checker, tones=True)
+    return (
+        agent,
+        make_sink(bank),
+        guard,
+        HeardLulu(call_send, arc, agent, checker=checker, tones=True),
+    )
 
 
-async def run_call(call: dict, send, arc, make_sink, reader, known, adapter=None, on_agent=lambda a: None):
+async def run_call(
+    call: dict, send, arc, make_sink, reader, known, adapter=None, on_agent=lambda a: None
+):
     """Play one recorded call into the models in real time, until its last word."""
     agent, sink, guard, lulu = await set_up(send, arc, make_sink, reader, known, adapter)
     on_agent(agent)
 
     async def timed(seconds: float):
-        await send({"type": "speed", "arc_ms": round(arc.ms_per_word or 0, 1), "model_s": round(seconds, 1)})
+        await send(
+            {
+                "type": "speed",
+                "arc_ms": round(arc.ms_per_word or 0, 1),
+                "model_s": round(seconds, 1),
+            }
+        )
 
-    context = LLMContext(messages=[{"role": "user", "content": "(The call just connected.)"}], tools=agent.tools())
-    user_agg, assistant_agg = LLMContextAggregatorPair(context, user_params=LLMUserAggregatorParams(
-        vad_analyzer=hears_pauses(), audio_idle_timeout=0, user_turn_strategies=UserTurnStrategies(
-            start=[TranscriptionUserTurnStartStrategy()], stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.1)])))
+    context = LLMContext(
+        messages=[{"role": "user", "content": "(The call just connected.)"}], tools=agent.tools()
+    )
+    user_agg, assistant_agg = LLMContextAggregatorPair(
+        context,
+        user_params=LLMUserAggregatorParams(
+            vad_analyzer=hears_pauses(),
+            audio_idle_timeout=0,
+            user_turn_strategies=UserTurnStrategies(
+                start=[TranscriptionUserTurnStartStrategy()],
+                stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.1)],
+            ),
+        ),
+    )
     ears = [speech_to_text(own_turns=False), speech_to_text(own_turns=False)]
-    customer, her, heard, heard_her, decided = PhoneLine(), PhoneLine(), Heard(), Heard(), Decisions(agent, context, timed)
+    customer, her, heard, heard_her, decided = (
+        PhoneLine(),
+        PhoneLine(),
+        Heard(),
+        Heard(),
+        Decisions(agent, context, timed),
+    )
     params = PipelineParams(audio_in_sample_rate=RATE, enable_expressive_conversation=True)
     main = PipelineWorker(
-        Pipeline([customer, ears[0], heard, arc, sink, guard, user_agg, _llm(DECIDE, temperature=0), decided,
-                  assistant_agg]), params=params, idle_timeout_secs=None)
-    side = PipelineWorker(Pipeline([her, VADProcessor(vad_analyzer=hears_pauses(), audio_idle_timeout=0), ears[1], heard_her, lulu]),
-                          params=PipelineParams(audio_in_sample_rate=RATE), idle_timeout_secs=None)
+        Pipeline(
+            [
+                customer,
+                ears[0],
+                heard,
+                arc,
+                sink,
+                guard,
+                user_agg,
+                _llm(DECIDE, temperature=0),
+                decided,
+                assistant_agg,
+            ]
+        ),
+        params=params,
+        idle_timeout_secs=None,
+    )
+    side = PipelineWorker(
+        Pipeline(
+            [
+                her,
+                VADProcessor(vad_analyzer=hears_pauses(), audio_idle_timeout=0),
+                ears[1],
+                heard_her,
+                lulu,
+            ]
+        ),
+        params=PipelineParams(audio_in_sample_rate=RATE),
+        idle_timeout_secs=None,
+    )
     runner = WorkerRunner(handle_sigint=False)
 
     broken: list[str] = []
     for worker in (main, side):
+
         @worker.event_handler("on_pipeline_error")
         async def on_error(_worker, frame: ErrorFrame):
             broken.append(str(frame.error)[:200])
@@ -322,10 +405,15 @@ async def run_call(call: dict, send, arc, make_sink, reader, known, adapter=None
                 if not await until(lambda t=t: heard_her.closed_since(t), 4):
                     logger.warning("demo: Lulu's line was not closed by the recogniser")
                 said = agent.bank_session.scrub(await lulu.done())
-                await main.queue_frame(LLMMessagesAppendFrame(messages=[{"role": "assistant", "content": said}]))
+                await main.queue_frame(
+                    LLMMessagesAppendFrame(messages=[{"role": "assistant", "content": said}])
+                )
             else:
                 await customer.say(sound)
-                if not await until(lambda t=t: heard.closed_since(t) and decided.done_for > heard.final_at, PATIENCE):
+                if not await until(
+                    lambda t=t: heard.closed_since(t) and decided.done_for > heard.final_at,
+                    PATIENCE,
+                ):
                     logger.warning("demo: Lulu's model was still deciding when her line started")
         await send(outcome(agent))
 
@@ -348,7 +436,9 @@ async def rehearse(call: dict, home: Path):
     async def send(m):
         sent.append(m)
 
-    agent, sink, guard, lulu = await set_up(send, arc, lambda bank: make_sink(send, bank), reader, known)
+    agent, sink, guard, lulu = await set_up(
+        send, arc, lambda bank: make_sink(send, bank), reader, known
+    )
     main = PipelineWorker(Pipeline([arc, sink, guard]), idle_timeout_secs=None)
     side = PipelineWorker(Pipeline([lulu]), idle_timeout_secs=None)
     runner = WorkerRunner(handle_sigint=False)
@@ -358,14 +448,20 @@ async def rehearse(call: dict, home: Path):
     for line in call["lines"]:
         words = line["text"].split()
         if line["spk"] == "lulu":
-            await side.queue_frame(TranscriptionFrame(text=line["text"], user_id="lulu", timestamp="t", finalized=True))
+            await side.queue_frame(
+                TranscriptionFrame(text=line["text"], user_id="lulu", timestamp="t", finalized=True)
+            )
             assert await until(lambda: lulu._spoken, 10)
             await lulu.done()
             continue
         n = len(guard.decisions)
         for k in range(1, len(words)):
-            await main.queue_frame(InterimTranscriptionFrame(text=" ".join(words[:k]), user_id="caller", timestamp="t"))
-        await main.queue_frame(TranscriptionFrame(text=line["text"], user_id="caller", timestamp="t", finalized=True))
+            await main.queue_frame(
+                InterimTranscriptionFrame(text=" ".join(words[:k]), user_id="caller", timestamp="t")
+            )
+        await main.queue_frame(
+            TranscriptionFrame(text=line["text"], user_id="caller", timestamp="t", finalized=True)
+        )
         assert await until(lambda n=n: len(guard.decisions) > n, 20)
     await runner.cancel()
     await asyncio.wait_for(task, 15)
@@ -385,7 +481,9 @@ def local_arc(home: Path):
     )
 
     arc = ArcTaggerProcessor(model_dir=home / "model", **ARC_ON_CALL)
-    reader = ArcTagger(ArcTaggerLibrary(find_arctag_library(None)), home / "model", options={"domain": "talk"})
+    reader = ArcTagger(
+        ArcTaggerLibrary(find_arctag_library(None)), home / "model", options={"domain": "talk"}
+    )
     known = {c: [t.lower().split() for t in terms] for c, terms in CUSTOMER.items()}
     return arc, reader, known, lambda send, bank: PageSink(send, bank)
 
@@ -397,14 +495,28 @@ def problems(call: dict, agent: AgentSession, sent: list[dict]) -> list[str]:
     matched = {f["id"] for f in snap["factors"] if f["state"] == "matched"}
     if (snap["level"], matched) != (want["level"], set(want["matched"])):
         out.append(f"identity: {snap['level']} {sorted(matched)}")
-    done = {a["tool"]: a["status"] for a in agent.actions if a["status"] not in ("refused", "error")}
-    out += [f"{t}: {done.get(t, 'not done')}, not {s}" for t, s in want["tools"].items() if done.get(t) != s]
+    done = {
+        a["tool"]: a["status"] for a in agent.actions if a["status"] not in ("refused", "error")
+    }
+    out += [
+        f"{t}: {done.get(t, 'not done')}, not {s}"
+        for t, s in want["tools"].items()
+        if done.get(t) != s
+    ]
     out += [f"{t} went through" for t in want.get("never", []) if t in done]
-    wrong = [i["label"] for m in sent if m["type"] == "reply_check" for i in m["items"] if i["state"] != "ok"]
+    wrong = [
+        i["label"]
+        for m in sent
+        if m["type"] == "reply_check"
+        for i in m["items"]
+        if i["state"] != "ok"
+    ]
     if wrong != want["wrong"]:
         out.append(f"marks on Lulu's words: {wrong}")
     routes = [m["route"] for m in sent if m["type"] == "guard"]
-    if ("protect" in routes) != (want["route"] == "protect") or (want["route"] == "normal" and set(routes) != {"normal"}):
+    if ("protect" in routes) != (want["route"] == "protect") or (
+        want["route"] == "normal" and set(routes) != {"normal"}
+    ):
         out.append(f"guard: {routes}")
     if agent.phantoms:
         out.append(f"Lulu's voice claimed what her model didn't do: {agent.phantoms}")
@@ -432,11 +544,15 @@ async def play(call: dict, home: Path) -> list[str]:
         elif m["type"] == "outcome":
             print(at, "   ", m["who"], [i["text"] for i in m["items"]])
 
-    agent, context = await run_call(call, send, arc, lambda bank: make_sink(send, bank), reader, known, load_arc_guard())
+    agent, context = await run_call(
+        call, send, arc, lambda bank: make_sink(send, bank), reader, known, load_arc_guard()
+    )
     reader.close()
     text = json.dumps(context.get_messages()).lower()
     secrets = ("maria", "lopez", "jake", "4412", "0142", "0188", "0199", "alder", "94401")
-    return problems(call, agent, sent) + [f"the cloud model saw {s!r}" for s in secrets if s in text]
+    return problems(call, agent, sent) + [
+        f"the cloud model saw {s!r}" for s in secrets if s in text
+    ]
 
 
 async def main(names: list[str]) -> int:

@@ -48,7 +48,10 @@ def states(text, **kw):
     "text,want",
     [
         ("Your balance is $40,250.", {"$40,250": "ok"}),
-        ("Your balance is forty thousand two hundred and fifty dollars.", {"forty thousand two hundred and fifty dollars": "ok"}),
+        (
+            "Your balance is forty thousand two hundred and fifty dollars.",
+            {"forty thousand two hundred and fifty dollars": "ok"},
+        ),
         ("Your balance is about 40,000 dollars.", {"40,000 dollars": "ok"}),
         ("Your balance is $52,000.", {"$52,000": "stop"}),
         ("Disputes are reviewed within 10 business days.", {"10 business days": "ok"}),
@@ -74,7 +77,9 @@ def test_an_action_needs_its_tool():
         agent.bank.card["status"] = "frozen"
         agent.done_tools.add("freeze_card")
 
-    assert set(states("I've frozen your card, so your card is frozen.", prepare=froze).values()) == {"ok"}
+    assert set(
+        states("I've frozen your card, so your card is frozen.", prepare=froze).values()
+    ) == {"ok"}
 
 
 def test_a_wrong_card_status_is_caught():
@@ -102,9 +107,20 @@ def test_the_correction_carries_no_value():
 
 def test_units_stay_with_their_numbers():
     got = quantities("A 1% fee, min $1, within 24 hours or ten business days.".split())
-    assert [(v, u) for *_, v, u in got] == [(1.0, "percent"), (1.0, "money"), (24.0, "hours"), (10.0, "days")]
+    assert [(v, u) for *_, v, u in got] == [
+        (1.0, "percent"),
+        (1.0, "money"),
+        (24.0, "hours"),
+        (10.0, "days"),
+    ]
 
 
-@pytest.mark.parametrize("text", ["Before I set up any transfer, who is calling?", "Once I've frozen your card, we can talk about the charge."])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Before I set up any transfer, who is calling?",
+        "Once I've frozen your card, we can talk about the charge.",
+    ],
+)
 def test_an_action_not_yet_done_is_no_claim(text):
     assert "stop" not in states(text).values()

@@ -25,7 +25,9 @@ FIGURES_SLOWER = 0.1  # amounts, dates and numbers the caller may write down
 HARD_NEWS = re.compile(
     r"\b(?:hospital|hospice|funeral|passed away|died|dying|death|cancer|stroke|heart attack|accident|surgery|"
     r"lost (?:my|his|her|our) (?:job|home|house|husband|wife|mom|mum|mother|dad|father|son|daughter)|"
-    r"can(?:'|’)?t (?:pay|afford)|scared|terrified|desperate|crying)\b", re.I)
+    r"can(?:'|’)?t (?:pay|afford)|scared|terrified|desperate|crying)\b",
+    re.I,
+)
 NEGATIVE = 0.45  # Arc's valence.neg, when it is also the top reading
 
 
@@ -92,9 +94,18 @@ def lulu_voice(agent, session, sample_rate: int):
     """Lulu's voice for a live call. Without a Deepgram key: one Speechmatics voice, no tones."""
     voice = os.environ.get("AGENT_VOICE", "")
     if has_tones():
-        return LuluVoice(api_key=os.environ["DEEPGRAM_API_KEY"], aiohttp_session=session, sample_rate=sample_rate,
-                         pick=lambda: choose(agent)[0],
-                         settings=LuluVoice.Settings(voice=voice if voice.startswith("flux-") else VOICE))
+        return LuluVoice(
+            api_key=os.environ["DEEPGRAM_API_KEY"],
+            aiohttp_session=session,
+            sample_rate=sample_rate,
+            pick=lambda: choose(agent)[0],
+            settings=LuluVoice.Settings(voice=voice if voice.startswith("flux-") else VOICE),
+        )
     return SpeechmaticsTTSService(
-        api_key=os.environ["SPEECHMATICS_API_KEY"], aiohttp_session=session, sample_rate=sample_rate,
-        settings=SpeechmaticsTTSService.Settings(voice=voice if voice and not voice.startswith("flux-") else "sarah"))
+        api_key=os.environ["SPEECHMATICS_API_KEY"],
+        aiohttp_session=session,
+        sample_rate=sample_rate,
+        settings=SpeechmaticsTTSService.Settings(
+            voice=voice if voice and not voice.startswith("flux-") else "sarah"
+        ),
+    )

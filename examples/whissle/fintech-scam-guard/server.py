@@ -60,9 +60,16 @@ ARCTAG_HOME = Path(os.environ.get("ARCTAG_HOME", HERE / "arc-tagger-c"))
 CUSTOMER = known_pii(load_profile())  # every value on file, in the ways people say it
 #: Arc on the caller's line, the same for every kind of call. Its scam scores stay out of what Lulu's
 #: model reads: they describe a scammer phoning a victim, and here the caller phones the bank.
-ARC_ON_CALL = {"config": ARCTAG_HOME / "configs" / "contact_center.json", "redact": True, "vault": True,
-               "known_pii": CUSTOMER, "mask_codes": True, "not_pii": ["Lulu"], "per_word": True,
-               "perception_sections": {"arc_intent": "intent", "arc_act": "act", "arc_emotion": "emotion"}}
+ARC_ON_CALL = {
+    "config": ARCTAG_HOME / "configs" / "contact_center.json",
+    "redact": True,
+    "vault": True,
+    "known_pii": CUSTOMER,
+    "mask_codes": True,
+    "not_pii": ["Lulu"],
+    "per_word": True,
+    "perception_sections": {"arc_intent": "intent", "arc_act": "act", "arc_emotion": "emotion"},
+}
 HIGHLIGHT_FAMILIES = {"entity", "number"}
 #: Open pages, by session id: a live call's audio socket joins its page's session.
 SESSIONS: dict[str, dict] = {}
@@ -91,16 +98,26 @@ class PageSink(FrameProcessor):
         upd, speaker = frame.update, "user"
         a0 = int(upd.get("a0") or 0)
         self._spans = [s for s in self._spans if s["end"] <= a0] + [
-            s for s in upd.get("spans") or [] if s.get("family") in HIGHLIGHT_FAMILIES]
+            s for s in upd.get("spans") or [] if s.get("family") in HIGHLIGHT_FAMILIES
+        ]
         tokens = []
         for t in frame.tokens:
-            tok = {"text": t["text"], "action": t.get("action"), "family": t.get("family"),
-                   "tag": (t.get("tag") or "").rsplit(".", 1)[-1] or None,
-                   "start": t.get("start"), "end": t.get("end")}  # Arc stream positions, for entity links
+            tok = {
+                "text": t["text"],
+                "action": t.get("action"),
+                "family": t.get("family"),
+                "tag": (t.get("tag") or "").rsplit(".", 1)[-1] or None,
+                "start": t.get("start"),
+                "end": t.get("end"),
+            }  # Arc stream positions, for entity links
             if not tok["action"]:
-                tok["hl"] = next((s["family"] for s in self._spans if s["start"] <= t["start"] < s["end"]), None)
+                tok["hl"] = next(
+                    (s["family"] for s in self._spans if s["start"] <= t["start"] < s["end"]), None
+                )
             tokens.append(tok)
-        await self._send({"type": "tags", "final": frame.final, "speaker": speaker, "tokens": tokens})
+        await self._send(
+            {"type": "tags", "final": frame.final, "speaker": speaker, "tokens": tokens}
+        )
         if self.bank:
             await self.bank.on_tags(frame, speaker)
 
@@ -111,7 +128,9 @@ def build_app(args) -> FastAPI:
 
     @app.middleware("http")
     async def fresh_page(request, call_next):
-        response = await call_next(request)  # the page's scripts change with the server: always re-checked
+        response = await call_next(
+            request
+        )  # the page's scripts change with the server: always re-checked
         if request.url.path.startswith("/static"):
             response.headers["Cache-Control"] = "no-cache"
         return response
@@ -129,14 +148,31 @@ def build_app(args) -> FastAPI:
     async def calls():
         # the scripts to read aloud on a live call (fictional lines; your own words still go through Arc)
         data = json.loads((HERE / "calls.json").read_text())
-        return {"calls": [{"id": c["id"], "title": c["title"], "kind": c["kind"], "watch": c.get("watch", ""),
-                           "lines": [t["say"] for t in c["turns"]]} for c in data["calls"]]}
+        return {
+            "calls": [
+                {
+                    "id": c["id"],
+                    "title": c["title"],
+                    "kind": c["kind"],
+                    "watch": c.get("watch", ""),
+                    "lines": [t["say"] for t in c["turns"]],
+                }
+                for c in data["calls"]
+            ]
+        }
 
     @app.get("/bank-calls")
     async def bank_calls():
         # for the start cards: no words of the calls, those come from speech recognition
-        return {"calls": [{**{k: c[k] for k in ("id", "title", "kind", "name", "caller", "watch")},
-                           "clips": [f"/static/calls/{line['src']}" for line in c["lines"]]} for c in recorded.values()]}
+        return {
+            "calls": [
+                {
+                    **{k: c[k] for k in ("id", "title", "kind", "name", "caller", "watch")},
+                    "clips": [f"/static/calls/{line['src']}" for line in c["lines"]],
+                }
+                for c in recorded.values()
+            ]
+        }
 
     @app.get("/profile")
     async def profile():
@@ -178,9 +214,16 @@ def build_app(args) -> FastAPI:
                 await asyncio.sleep(max(0.0, free_at[0] - time.monotonic()))
                 arc = ArcTaggerProcessor(model_dir=args.model, lib_path=args.lib, **ARC_ON_CALL)
                 try:
-                    await run_call(call, send, arc, lambda bank: PageSink(send, bank), reader, known,
-                                   adapter=state.setdefault("arc_guard", load_arc_guard()),
-                                   on_agent=lambda a: session.__setitem__("agent", a))
+                    await run_call(
+                        call,
+                        send,
+                        arc,
+                        lambda bank: PageSink(send, bank),
+                        reader,
+                        known,
+                        adapter=state.setdefault("arc_guard", load_arc_guard()),
+                        on_agent=lambda a: session.__setitem__("agent", a),
+                    )
                 finally:
                     free_at[0] = time.monotonic() + 2.5
 
@@ -216,8 +259,13 @@ def build_app(args) -> FastAPI:
                         await send({"type": "reset_done"})
                     elif kind == "approval":
                         agent = session["agent"]
-                        result = await agent.decide_approval(str(msg.get("id")), bool(msg.get("approve"))) if agent \
+                        result = (
+                            await agent.decide_approval(
+                                str(msg.get("id")), bool(msg.get("approve"))
+                            )
+                            if agent
                             else {"status": "unknown"}
+                        )
                         await send({"type": "approval_result", "id": msg.get("id"), **result})
                         if agent:  # if the call is over, its summary changes
                             await send({**outcome(agent), "update": True})
@@ -252,8 +300,14 @@ def build_app(args) -> FastAPI:
             return PageSink(session["send"], bank)
 
         try:
-            await run_live_call(socket, send=session["send"], make_sink=make_sink, arc_kwargs={"model_dir": args.model, "lib_path": args.lib, **ARC_ON_CALL},
-                bank=MockBank(), on_agent=lambda a: session.__setitem__("agent", a))
+            await run_live_call(
+                socket,
+                send=session["send"],
+                make_sink=make_sink,
+                arc_kwargs={"model_dir": args.model, "lib_path": args.lib, **ARC_ON_CALL},
+                bank=MockBank(),
+                on_agent=lambda a: session.__setitem__("agent", a),
+            )
         finally:
             await session["send"]({"type": "call_ended"})
 
@@ -265,9 +319,14 @@ def main():
     p.add_argument("--port", type=int, default=7860)
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--model", default=str(ARCTAG_HOME / "model"))
-    p.add_argument("--lib", default=None, help="libarctag path (default: $ARCTAG_LIB or $ARCTAG_HOME/build)")
-    p.add_argument("--debug", action="store_true",
-                   help="debug logs: these include the STT service's raw transcripts, unredacted")
+    p.add_argument(
+        "--lib", default=None, help="libarctag path (default: $ARCTAG_LIB or $ARCTAG_HOME/build)"
+    )
+    p.add_argument(
+        "--debug",
+        action="store_true",
+        help="debug logs: these include the STT service's raw transcripts, unredacted",
+    )
     args = p.parse_args()
     # Debug logs carry the raw words (the STT service logs every transcript), so they
     # stay off unless asked for: the log would otherwise keep what Arc redacts.
@@ -277,7 +336,9 @@ def main():
         logger.warning("--debug: the log will hold raw, unredacted transcripts")
     if not args.lib:
         os.environ.setdefault("ARCTAG_HOME", str(ARCTAG_HOME))
-    logger.info(f"Arc Tagger from {ARCTAG_HOME}; Speechmatics ASR {'on' if os.environ.get('SPEECHMATICS_API_KEY') else 'off'}")
+    logger.info(
+        f"Arc Tagger from {ARCTAG_HOME}; Speechmatics ASR {'on' if os.environ.get('SPEECHMATICS_API_KEY') else 'off'}"
+    )
     uvicorn.run(build_app(args), host=args.host, port=args.port, log_level="warning")
 
 

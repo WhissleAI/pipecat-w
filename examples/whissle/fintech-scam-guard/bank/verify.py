@@ -79,7 +79,11 @@ class Verification:
                 "state": "pending",
                 "at": None,
                 "evidence": None,
-                "role": "name" if fid == "name" else "strong" if fid in self._second else "supporting",
+                "role": "name"
+                if fid == "name"
+                else "strong"
+                if fid in self._second
+                else "supporting",
                 "mentioned": False,  # right, but said about someone else: proves nothing
             }
             for fid in ("name", *self._second, *self._supporting)
@@ -130,7 +134,12 @@ class Verification:
         if speaker == "caller":
             return self._note_caller(link, at)
         fid = factor_of(link)
-        if speaker == "user" and link.get("claim") == "mention" and link["status"] != "mismatch" and fid in self._factors:
+        if (
+            speaker == "user"
+            and link.get("claim") == "mention"
+            and link["status"] != "mismatch"
+            and fid in self._factors
+        ):
             factor = self._factors[fid]
             if factor["mentioned"] or factor["state"] != "pending":
                 return []

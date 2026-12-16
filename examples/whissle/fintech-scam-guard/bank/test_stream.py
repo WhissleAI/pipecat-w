@@ -44,7 +44,10 @@ def test_a_card_number_counts_up_digit_by_digit():
 
 
 def test_a_full_card_number_needs_all_sixteen():
-    full = trail("my card number is four one one one two two two two three three three three four four one two", "card_last4")
+    full = trail(
+        "my card number is four one one one two two two two three three three three four four one two",
+        "card_last4",
+    )
     assert full[0] == (1, 16, "matching") or full[0] == (1, 4, "matching")
     assert full[-1] == (16, 16, "matched")
     assert progress("my card number is 4111 2222 3333 4413")["card_last4"][2] == "off"
@@ -52,7 +55,9 @@ def test_a_full_card_number_needs_all_sixteen():
 
 def test_a_tens_word_waits_for_its_unit():
     assert trail("my card ends in forty four twelve", "card_last4")[-1] == (4, 4, "matched")
-    assert all(state != "off" for *_, state in trail("my card ends in forty four twelve", "card_last4"))
+    assert all(
+        state != "off" for *_, state in trail("my card ends in forty four twelve", "card_last4")
+    )
 
 
 @pytest.mark.parametrize(
@@ -60,7 +65,11 @@ def test_a_tens_word_waits_for_its_unit():
     [
         ("hi this is Maria Lopez", "name", (2, 2, "matched")),
         ("my date of birth is March fourteenth nineteen sixty one", "dob", (3, 3, "matched")),
-        ("my phone number is four one five five five five zero one four two", "phone", (10, 10, "matched")),
+        (
+            "my phone number is four one five five five five zero one four two",
+            "phone",
+            (10, 10, "matched"),
+        ),
         ("my zip code is nine four four zero one", "zip", (5, 5, "matched")),
         ("my customer ID is two zero four one eight", "customer_id", (5, 5, "matched")),
         ("my email is m dot lopez at example dot com", "email", (19, 19, "matched")),
@@ -80,11 +89,22 @@ def test_a_revised_word_takes_the_progress_back():
 
 
 def test_a_bare_answer_uses_the_question():
-    assert progress("four four one two", "What are the last four digits of your card?")["card_last4"][2] == "matched"
-    assert progress("March fourteenth nineteen sixty one", "And your date of birth?")["dob"][2] == "matched"
+    assert (
+        progress("four four one two", "What are the last four digits of your card?")["card_last4"][
+            2
+        ]
+        == "matched"
+    )
+    assert (
+        progress("March fourteenth nineteen sixty one", "And your date of birth?")["dob"][2]
+        == "matched"
+    )
 
 
-@pytest.mark.parametrize("text", ["I spent forty four dollars", "my code is four four one two", "in twenty twenty four", "ok"])
+@pytest.mark.parametrize(
+    "text",
+    ["I spent forty four dollars", "my code is four four one two", "in twenty twenty four", "ok"],
+)
 def test_other_numbers_move_nothing(text):
     assert progress(text) == {}
 
@@ -106,13 +126,21 @@ def test_red_waits_for_a_second_update_and_the_final_sentence_clears_it():
 
     async def go():
         bank = BankSession(send, "talk")
-        for text in ("my card ends in four nine", "my card ends in four nine one", "my card ends in four four one"):
+        for text in (
+            "my card ends in four nine",
+            "my card ends in four nine one",
+            "my card ends in four four one",
+        ):
             words = text.split()
             bank._heard = {0: words}
             await bank.on_tags(NS(final=False, tokens=[{"start": 0, "end": len(words)}]), "user")
 
     asyncio.run(go())
-    assert [m["items"][0]["state"] for m in sent if m["type"] == "verify_live"] == ["matching", "off", "matching"]
+    assert [m["items"][0]["state"] for m in sent if m["type"] == "verify_live"] == [
+        "matching",
+        "off",
+        "matching",
+    ]
     assert not any(m["type"] == "verify" for m in sent)  # progress decides nothing
 
 
@@ -150,7 +178,11 @@ def test_supporting_details_match_but_never_verify(second):
 
 
 def test_a_wrong_supporting_detail_fails_no_one():
-    v = verify("This is Maria Lopez.", "My zip code is one two three four five.", "My customer ID is nine nine nine nine nine.")
+    v = verify(
+        "This is Maria Lopez.",
+        "My zip code is one two three four five.",
+        "My customer ID is nine nine nine nine nine.",
+    )
     assert v.level == "partial" and v.snapshot()["mismatches"] == 0
 
 
@@ -163,4 +195,6 @@ def test_someone_elses_detail_is_heard_not_matched():
 def test_every_detail_on_file_is_masked_and_the_page_gets_no_full_card():
     forms = {f.lower() for terms in known_pii(PROFILE).values() for f in terms}
     assert {"4111222233334412", "94401", "c-20418", "20418", "two zero four one eight"} <= forms
-    assert "4111222233334412" not in str(page_profile(PROFILE)) and "4111 2222" not in str(page_profile(PROFILE))
+    assert "4111222233334412" not in str(page_profile(PROFILE)) and "4111 2222" not in str(
+        page_profile(PROFILE)
+    )

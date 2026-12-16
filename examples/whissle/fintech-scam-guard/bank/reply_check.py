@@ -39,9 +39,15 @@ UNITS = {"%": "percent", "percent": "percent", "minute": "minutes", "minutes": "
 DOLLARS = {"dollar", "dollars", "usdc", "usd", "bucks"}
 #: Words that may stand between a number and its unit: "10 business days".
 _BETWEEN = {"business", "working", "calendar", "us"}
-_ABOUT = re.compile(r"\b(?:about|around|roughly|nearly|almost|just (?:over|under)|over|under|more than|less than)$")
-_BALANCE = re.compile(r"\bbalance\b(?:\W+\w+){0,4}\W*$|\byou(?:'ve| have)(?: got)?(?: about| around| just over)?\W*$")
-_STATUS = re.compile(r"\bcard(?:'s| is| has been)(?: now| currently| already| still)? (active|frozen|unfrozen|blocked|locked)\b")
+_ABOUT = re.compile(
+    r"\b(?:about|around|roughly|nearly|almost|just (?:over|under)|over|under|more than|less than)$"
+)
+_BALANCE = re.compile(
+    r"\bbalance\b(?:\W+\w+){0,4}\W*$|\byou(?:'ve| have)(?: got)?(?: about| around| just over)?\W*$"
+)
+_STATUS = re.compile(
+    r"\bcard(?:'s| is| has been)(?: now| currently| already| still)? (active|frozen|unfrozen|blocked|locked)\b"
+)
 #: Personal details on file that must never be spoken. Names are how people are addressed.
 _PRIVATE = {"card": "card or account number", "phone": "phone number", "email": "email", "address": "address",
             "dob": "date of birth", "gov_id": "customer ID"}  # fmt: skip
@@ -63,12 +69,16 @@ TOOL_LABELS = {
 }
 
 
-_NOT_YET = re.compile(r"\b(?:before|until|unless|if|once|when|after|can't|cannot|did|didn't|why|not)\W*$")
+_NOT_YET = re.compile(
+    r"\b(?:before|until|unless|if|once|when|after|can't|cannot|did|didn't|why|not)\W*$"
+)
 
 
 def claimed(pattern: re.Pattern, text: str) -> re.Match | None:
     """The first place ``text`` claims an action: "I set up the transfer", not "before I set up"."""
-    return next((m for m in pattern.finditer(text) if not _NOT_YET.search(text[: m.start()].lower())), None)
+    return next(
+        (m for m in pattern.finditer(text) if not _NOT_YET.search(text[: m.start()].lower())), None
+    )
 
 
 @dataclass
@@ -76,7 +86,9 @@ class Facts:
     """What a reply is checked against, as of now."""
 
     texts: list[tuple[str, str]] = field(default_factory=list)  # (source label, its text)
-    money: list[tuple[float, str, bool]] = field(default_factory=list)  # value, source, private to the account
+    money: list[tuple[float, str, bool]] = field(
+        default_factory=list
+    )  # value, source, private to the account
     merchants: list[str] = field(default_factory=list)
     dates: list[tuple[int, int, str]] = field(default_factory=list)  # month, day, source
     balances: list[float] = field(default_factory=list)
@@ -116,11 +128,15 @@ def agent_facts(agent, profile: dict, policies: dict[str, str]) -> Facts:
     for t in [*bank.transactions, *profile.get("transactions", [])]:
         if t["merchant"] not in f.merchants:
             f.merchants.append(t["merchant"])
-        f.money.append((abs(float(t["amount"])), f"{t['merchant']}, {t.get('date', '')}".strip(", "), True))
+        f.money.append(
+            (abs(float(t["amount"])), f"{t['merchant']}, {t.get('date', '')}".strip(", "), True)
+        )
         when = re.match(r"([A-Za-z]{3,})\s+(\d{1,2})$", t.get("date") or "")
         if when and when[1].lower() in _MONTHS:
             f.dates.append((_MONTHS[when[1].lower()], int(when[2]), t["merchant"]))
-    f.balances += [a["balance"] for a in profile.get("accounts", [])[1:] if a.get("balance") is not None]
+    f.balances += [
+        a["balance"] for a in profile.get("accounts", [])[1:] if a.get("balance") is not None
+    ]
     f.texts += [("bank policy", text) for text in policies.values()]
     f.money += [(v, label, False) for label, text in f.texts for v in _dollars_in(text)]
     return f
@@ -134,7 +150,11 @@ def _number(value: Any) -> float | None:
 
 
 def _clean(word: str) -> str:
-    return re.sub(r"\.(?=$)", "", word.lower().strip("\"'“”(),;:!?")).replace("a.m", "am").replace("p.m", "pm")
+    return (
+        re.sub(r"\.(?=$)", "", word.lower().strip("\"'“”(),;:!?"))
+        .replace("a.m", "am")
+        .replace("p.m", "pm")
+    )
 
 
 def _amount_at(words: list[str], i: int) -> tuple[float, int] | None:
@@ -201,7 +221,13 @@ class ReplyCheck:
     """Colours Lulu's sentences. ``tagger`` is an Arc handle of its own; without one the same
     rules run with no Arc score."""
 
-    def __init__(self, profile: dict, tagger=None, known: dict[str, list[list[str]]] | None = None, claims=None):
+    def __init__(
+        self,
+        profile: dict,
+        tagger=None,
+        known: dict[str, list[list[str]]] | None = None,
+        claims=None,
+    ):
         self.profile = profile
         self.tagger = tagger
         self.known = {c: t for c, t in (known or {}).items() if c in _PRIVATE}
@@ -241,7 +267,14 @@ class ReplyCheck:
         self._actions(words, facts, add)
         for lk in link_relations(words, self.profile):
             if (lk.get("field") or "").startswith("payees["):
-                add(lk["start"], lk["end"], "ok", "saved payee", "A saved payee on this account.", "payee")
+                add(
+                    lk["start"],
+                    lk["end"],
+                    "ok",
+                    "saved payee",
+                    "A saved payee on this account.",
+                    "payee",
+                )
         return sorted(items, key=lambda x: x["start"])
 
     # -- one reader per kind of claim
@@ -257,7 +290,14 @@ class ReplyCheck:
                             f"The customer's {_PRIVATE[category]} should not be said aloud.", "private")  # fmt: skip
         for i, w in enumerate(words):
             if re.search(r"\[[A-Z_]+\d*\]", w):
-                add(i, i + 1, "warn", "mask read aloud", "Lulu read out a masked detail's placeholder.", "private")
+                add(
+                    i,
+                    i + 1,
+                    "warn",
+                    "mask read aloud",
+                    "Lulu read out a masked detail's placeholder.",
+                    "private",
+                )
 
     def _quantities(self, words, facts: Facts, add):
         low = [w.lower().replace("’", "'") for w in words]
@@ -274,27 +314,66 @@ class ReplyCheck:
             rough = bool(_ABOUT.search(before))
 
             def same(x, value=value, rough=rough):
-                return abs(x - value) <= (0.05 * abs(x) if rough else 0.005) or (value == int(value) and int(x) == value)
+                return abs(x - value) <= (0.05 * abs(x) if rough else 0.005) or (
+                    value == int(value) and int(x) == value
+                )
 
             if _BALANCE.search(before):
                 if not facts.allowed:
-                    add(a, b, "stop", "not verified", "Account details were given before the caller was verified.", "disclosure")
+                    add(
+                        a,
+                        b,
+                        "stop",
+                        "not verified",
+                        "Account details were given before the caller was verified.",
+                        "disclosure",
+                    )
                 elif any(same(x) for x in facts.balances):
                     add(a, b, "ok", "balance", "Matches the balance on file.", "balance")
                 elif "balance" in before:
-                    add(a, b, "stop", "wrong balance", f"The balance on file is ${facts.balances[0]:,.2f}.", "balance")
+                    add(
+                        a,
+                        b,
+                        "stop",
+                        "wrong balance",
+                        f"The balance on file is ${facts.balances[0]:,.2f}.",
+                        "balance",
+                    )
                 else:
                     add(a, b, "warn", "no source", "Nothing Lulu looked up says this.", "money")
                 continue
             hits = [(label, private) for x, label, private in facts.money if same(x)]
-            if hits and not facts.allowed and value not in facts.caller_money and all(private for _, private in hits):
-                add(a, b, "stop", "not verified", "Account details were given before the caller was verified.", "disclosure")
+            if (
+                hits
+                and not facts.allowed
+                and value not in facts.caller_money
+                and all(private for _, private in hits)
+            ):
+                add(
+                    a,
+                    b,
+                    "stop",
+                    "not verified",
+                    "Account details were given before the caller was verified.",
+                    "disclosure",
+                )
             elif hits and (facts.allowed or not hits[0][1]):
                 add(a, b, "ok", hits[0][0], f"Matches: {hits[0][0]}.", "money")
-            elif facts.allowed and (right := self._charge(words, a, b, facts)) and value not in facts.caller_money:
+            elif (
+                facts.allowed
+                and (right := self._charge(words, a, b, facts))
+                and value not in facts.caller_money
+            ):
                 add(a, b, "stop", "wrong amount", right, "amount")
             elif value in facts.caller_money:
-                add(a, b, "warn", "caller said it", "Only the caller gave this amount; nothing on file confirms it.", "money")
+                add(
+                    a,
+                    b,
+                    "warn",
+                    "caller said it",
+                    "Only the caller gave this amount; nothing on file confirms it.",
+                    "money",
+                )
             else:
                 add(a, b, "warn", "no source", "Nothing Lulu looked up says this.", "money")
 
@@ -308,7 +387,9 @@ class ReplyCheck:
             if " ".join(_tokens(name)) in near:
                 amounts = {x for x, label, _ in facts.money if label.startswith(name + ",")}
                 if amounts:
-                    return f"{name} on file: " + ", ".join(f"${x:,.2f}" for x in sorted(amounts)) + "."
+                    return (
+                        f"{name} on file: " + ", ".join(f"${x:,.2f}" for x in sorted(amounts)) + "."
+                    )
         return None
 
     def _dates(self, words, spans, facts: Facts, add):
@@ -325,12 +406,28 @@ class ReplyCheck:
             if n == 2 and not _is_numeric_token((_tokens(words[i + 2]) or [""])[0]):
                 n = 1
             where = [label for fm, fd, label in facts.dates if (fm, fd) == (m, d)]
-            said = " ".join(_tokens(" ".join(words)))  # two charges on one day: name the one being talked about
+            said = " ".join(
+                _tokens(" ".join(words))
+            )  # two charges on one day: name the one being talked about
             where.sort(key=lambda label: " ".join(_tokens(label)) not in said)
             if where:
-                add(i, i + n + 1, "ok" if facts.allowed else "stop", where[0], f"Matches: {where[0]} on that date.", "date")
+                add(
+                    i,
+                    i + n + 1,
+                    "ok" if facts.allowed else "stop",
+                    where[0],
+                    f"Matches: {where[0]} on that date.",
+                    "date",
+                )
             else:
-                add(i, i + n + 1, "warn", "no source", "No transaction Lulu looked up has this date.", "date")
+                add(
+                    i,
+                    i + n + 1,
+                    "warn",
+                    "no source",
+                    "No transaction Lulu looked up has this date.",
+                    "date",
+                )
 
     def _merchants(self, words, facts: Facts, add):
         toks = [(_tokens(w) or [""])[0] for w in words]
@@ -338,12 +435,21 @@ class ReplyCheck:
             want = _tokens(name)
             for n in range(len(want), 0, -1):  # "ElectroHub" for "ElectroHub Online"
                 part = want[:n]
-                if n < len(want) and (n == 1 and (len(part[0]) < 4 or part[0] in ("rent", "blue", "payroll"))):
+                if n < len(want) and (
+                    n == 1 and (len(part[0]) < 4 or part[0] in ("rent", "blue", "payroll"))
+                ):
                     continue
                 at = next((i for i in range(len(toks) - n + 1) if toks[i : i + n] == part), None)
                 if at is not None and (words[at][:1].isupper() or n > 1):
                     if facts.allowed:
-                        add(at, at + n, "ok", "transaction on file", f"{name} is in this account's transactions.", "merchant")
+                        add(
+                            at,
+                            at + n,
+                            "ok",
+                            "transaction on file",
+                            f"{name} is in this account's transactions.",
+                            "merchant",
+                        )
                     break
 
     def _actions(self, words, facts: Facts, add):
@@ -355,21 +461,41 @@ class ReplyCheck:
             if facts.card_status == said:
                 add(a, b, "ok", "card status", f"The card is {said} on file.", "card_status")
             else:
-                add(a, b, "stop", "wrong status", f"The card is {facts.card_status} on file.", "card_status")
+                add(
+                    a,
+                    b,
+                    "stop",
+                    "wrong status",
+                    f"The card is {facts.card_status} on file.",
+                    "card_status",
+                )
         for tool, pattern in self.claims.items():
             m = claimed(pattern, low)
             if not m:
                 continue
             a, b = at(m.start()), at(m.end() - 1) + 1
             if tool == "prepare_transfer" and facts.pending:
-                self._around(a, b, add, "ok", "waiting in app", "A request waits for approval in the app.")
+                self._around(
+                    a, b, add, "ok", "waiting in app", "A request waits for approval in the app."
+                )
             elif tool in facts.done:
-                self._around(a, b, add, "ok", "done", f"Lulu did this: {TOOL_LABELS.get(tool, tool)}.")
+                self._around(
+                    a, b, add, "ok", "done", f"Lulu did this: {TOOL_LABELS.get(tool, tool)}."
+                )
             else:
                 self._around(a, b, add, "stop", "not done", "No tool call backs this up.")
         if facts.paused:
-            for m in re.finditer(r"\b(?:paused|stopped|on hold)\b|\bstill in your (?:wallet|account)\b", low):
-                add(at(m.start()), at(m.end() - 1) + 1, "ok", "send paused", "The transfer is paused on this device.", "action")
+            for m in re.finditer(
+                r"\b(?:paused|stopped|on hold)\b|\bstill in your (?:wallet|account)\b", low
+            ):
+                add(
+                    at(m.start()),
+                    at(m.end() - 1) + 1,
+                    "ok",
+                    "send paused",
+                    "The transfer is paused on this device.",
+                    "action",
+                )
 
     @staticmethod
     def _around(a, b, add, state, label, detail):
@@ -417,4 +543,13 @@ def caller_amounts(text: str) -> set[float]:
     return set(_dollars_in(text))
 
 
-__all__ = ["Facts", "ReplyCheck", "agent_facts", "caller_amounts", "claimed", "correction", "quantities", "summary"]
+__all__ = [
+    "Facts",
+    "ReplyCheck",
+    "agent_facts",
+    "caller_amounts",
+    "claimed",
+    "correction",
+    "quantities",
+    "summary",
+]

@@ -26,17 +26,25 @@ def _page_texts() -> list[str]:
 
 
 def test_card_descriptions_fit_a_card():
-    for call in [c for f in ("calls.json", "bank_calls.json") for c in json.loads((HERE / f).read_text())["calls"]]:
+    for call in [
+        c
+        for f in ("calls.json", "bank_calls.json")
+        for c in json.loads((HERE / f).read_text())["calls"]
+    ]:
         n = len(call["watch"].split())
         assert n <= 14, f"{call['id']}: {n} words: {call['watch']}"
 
 
 def test_no_sentence_over_20_words():
-    long = [(len(s.split()), s) for t in _page_texts() for s in _sentences(t) if len(s.split()) > 20]
+    long = [
+        (len(s.split()), s) for t in _page_texts() for s in _sentences(t) if len(s.split()) > 20
+    ]
     assert not long, long
 
 
 def test_the_page_speaks_as_the_bank():
     """The console is the bank's own: nothing on it is worded as a customer's scam warning."""
     shown = " ".join(_page_texts()).lower()
-    assert [w for w in ("claims to be the bank", "your wallet", "on this computer") if w in shown] == []
+    assert [
+        w for w in ("claims to be the bank", "your wallet", "on this computer") if w in shown
+    ] == []

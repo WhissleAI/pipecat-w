@@ -106,27 +106,45 @@ CLAIMS = {
         r"\b(i've|i have|i)\s+(prepared|set up|queued|sent)\b.*\b(transfer|payment|\$|dollars?|usdc)"
         r"|\b(i've|i have)\s+got\b.*\bset up\b"
         r"|\bapprove (it|the (transfer|payment))\b.*\b(app|there)\b|\b(open|check) (the|your) app\b.*\bapprove\b"
-        r"|\b(i'm|i am)\s+(preparing|setting up|sending)\b.*\b(transfer|payment|\$|dollars?|usdc)", re.I),
+        r"|\b(i'm|i am)\s+(preparing|setting up|sending)\b.*\b(transfer|payment|\$|dollars?|usdc)",
+        re.I,
+    ),
     # past and present: "I've frozen your card", "I'm freezing your card now"
-    "freeze_card": re.compile(r"\b(i've|i have|i|i'm|i am)\s+(frozen|froze|locked|blocked|freezing|locking|blocking)\b"
-                             r".*\bcard\b|\bcard is (now )?frozen\b", re.I),
-    "report_scam": re.compile(r"\b(i've|i have|i)\s+(reported|filed)\b|\b(i'm|i am)\s+(reporting|filing)\b", re.I),
-    "schedule_callback": re.compile(r"\b(i've|i have|i)\s+(booked|scheduled)\b|\bbooked\b.*\bcall(back| you)"
-                                    r"|\b(i'm|i am)\s+(booking|scheduling)\b", re.I),
-    "update_contact": re.compile(r"\b(i've|i have|i)\s+(updated|changed)\b.*\b(number|phone|email)\b"
-                                 r"|\b(i'm|i am)\s+(updating|changing)\b", re.I),
+    "freeze_card": re.compile(
+        r"\b(i've|i have|i|i'm|i am)\s+(frozen|froze|locked|blocked|freezing|locking|blocking)\b"
+        r".*\bcard\b|\bcard is (now )?frozen\b",
+        re.I,
+    ),
+    "report_scam": re.compile(
+        r"\b(i've|i have|i)\s+(reported|filed)\b|\b(i'm|i am)\s+(reporting|filing)\b", re.I
+    ),
+    "schedule_callback": re.compile(
+        r"\b(i've|i have|i)\s+(booked|scheduled)\b|\bbooked\b.*\bcall(back| you)"
+        r"|\b(i'm|i am)\s+(booking|scheduling)\b",
+        re.I,
+    ),
+    "update_contact": re.compile(
+        r"\b(i've|i have|i)\s+(updated|changed)\b.*\b(number|phone|email)\b"
+        r"|\b(i'm|i am)\s+(updating|changing)\b",
+        re.I,
+    ),
     "open_dispute": re.compile(r"\b(i've|i have|i)\s+(opened|filed|started)\b.*\bdispute\b", re.I),
 }
 
 
 #: "let me pull up our fees": a lookup she announces, so silence would follow if she makes none
-LOOKUP = re.compile(r"\b(let me|i'll|i will|i'm|i am)\s+(just\s+|quickly\s+)?"
-                    r"(pull|pulling|check|checking|look|looking|find|finding|get|getting)\b(?! (you|that) (set up|sorted))", re.I)
+LOOKUP = re.compile(
+    r"\b(let me|i'll|i will|i'm|i am)\s+(just\s+|quickly\s+)?"
+    r"(pull|pulling|check|checking|look|looking|find|finding|get|getting)\b(?! (you|that) (set up|sorted))",
+    re.I,
+)
 
 
 def phantom_claims(reply: str, called: set[str]) -> list[str]:
     """Tools a reply claims to have used but that weren't called (successfully) this turn."""
-    return [tool for tool, pattern in CLAIMS.items() if tool not in called and claimed(pattern, reply)]
+    return [
+        tool for tool, pattern in CLAIMS.items() if tool not in called and claimed(pattern, reply)
+    ]
 
 
 def written(field: str, said: str) -> str:
@@ -140,8 +158,15 @@ def written(field: str, said: str) -> str:
 
 #: Tools that show or change the account: only for a caller Arc has verified. The rest
 #: (freezing a card, reporting a scam, a person, help articles) protect or inform anyone.
-VERIFIED_ONLY = {"get_account_summary", "get_recent_transactions", "list_payees", "open_dispute",
-                 "prepare_transfer", "update_contact", "unfreeze_card"}
+VERIFIED_ONLY = {
+    "get_account_summary",
+    "get_recent_transactions",
+    "list_payees",
+    "open_dispute",
+    "prepare_transfer",
+    "update_contact",
+    "unfreeze_card",
+}
 
 
 class MockBank:
@@ -162,7 +187,12 @@ class MockBank:
         # names and addresses stay here: the LLM gets the labels
         self.payees = [
             {"id": "p1", "label": "brother", "name": "Jake Lopez", "address": "0x51c2…9e04"},
-            {"id": "p2", "label": "landlord", "name": "Greenview Properties", "address": "0x8a01…77b3"},
+            {
+                "id": "p2",
+                "label": "landlord",
+                "name": "Greenview Properties",
+                "address": "0x8a01…77b3",
+            },
             {"id": "p3", "label": "mom", "name": "Ana Lopez", "address": "0x2f9d…1c60"},
         ]
         self.tickets: list[dict] = []
@@ -170,8 +200,11 @@ class MockBank:
 
     def snapshot(self) -> dict:
         # what the page shows: no card digits, no contact details
-        return {"balance": self.balance, "card_status": self.card["status"],
-                "locked": self.transfers_locked_until > time.time()}
+        return {
+            "balance": self.balance,
+            "card_status": self.card["status"],
+            "locked": self.transfers_locked_until > time.time(),
+        }
 
 
 class AgentSession:
@@ -183,7 +216,9 @@ class AgentSession:
         self.bank = bank
         self.vault = vault
         self.send = send
-        self.actions: list[dict] = []  # every tool call, its decision and result (for the page and tests)
+        self.actions: list[
+            dict
+        ] = []  # every tool call, its decision and result (for the page and tests)
         self.turn_tools: set[str] = set()  # tools that went through since the caller last spoke
         self.guard: dict | None = None  # the guard graph's decision for this turn (turn_guard.py)
         self.bank_session = None  # bank.session.BankSession, when the call has one
@@ -191,7 +226,9 @@ class AgentSession:
         self.hard_news = False  # the caller said something sad on this call (voice.py)
         self.phantoms: list[str] = []
         self._told = False  # reminded, this turn, of a lookup she announced
-        self.results: list[tuple[str, dict, dict]] = []  # (tool, arguments, result): the sources of Lulu's replies
+        self.results: list[
+            tuple[str, dict, dict]
+        ] = []  # (tool, arguments, result): the sources of Lulu's replies
         self.done_tools: set[str] = set()  # actions that succeeded anywhere in this call
         self.pending: dict[str, dict] = {}  # approvals waiting in the app
         self.approved: list[dict] = []  # the ones tapped through
@@ -200,33 +237,51 @@ class AgentSession:
     def risk(self) -> dict:
         locked = self.bank.transfers_locked_until > time.time()
         told = self.bank_session.assist if self.bank_session else None
-        return {"elevated": bool(told and told.scam_story) or locked, "signs": list(told.scam_signs) if told else [],
-                "locked": locked}
+        return {
+            "elevated": bool(told and told.scam_story) or locked,
+            "signs": list(told.scam_signs) if told else [],
+            "locked": locked,
+        }
 
     def _guard_risky(self, what: str) -> dict | None:
         r = self.risk()
         g = self.guard
         if g and g.get("level") not in (None, "normal") and not r["locked"]:
-            return {"status": "refused",
-                    "reason": f"{what} is off on this call: {'; '.join(g.get('reasons') or ['warning signs'])}. "
-                              "It can be done in the app after the call, or with a specialist."}
+            return {
+                "status": "refused",
+                "reason": f"{what} is off on this call: {'; '.join(g.get('reasons') or ['warning signs'])}. "
+                "It can be done in the app after the call, or with a specialist.",
+            }
         if r["locked"]:
-            return {"status": "refused", "reason": f"{what} is locked for 24 hours after a scam report, for the caller's safety."}
+            return {
+                "status": "refused",
+                "reason": f"{what} is locked for 24 hours after a scam report, for the caller's safety.",
+            }
         if r["elevated"]:
-            return {"status": "refused",
-                    "reason": f"{what} is paused: this call shows warning signs ({'; '.join(r['signs'])}). "
-                              "It can be done in the app after the call, or with a specialist."}
+            return {
+                "status": "refused",
+                "reason": f"{what} is paused: this call shows warning signs ({'; '.join(r['signs'])}). "
+                "It can be done in the app after the call, or with a specialist.",
+            }
         return None
 
     async def _log(self, tool: str, args: dict, kind: str, result: dict):
-        entry = {"tool": tool, "args": args, "kind": kind, "status": result.get("status", "ok"),
-                 "reason": result.get("reason"), "t": time.time()}
+        entry = {
+            "tool": tool,
+            "args": args,
+            "kind": kind,
+            "status": result.get("status", "ok"),
+            "reason": result.get("reason"),
+            "t": time.time(),
+        }
         self.actions.append(entry)
         self._told = True  # she did look, whatever the answer
         if entry["status"] not in ("refused", "error"):
             self.turn_tools.add(tool)
             self.done_tools.add(tool)
-        logger.info(f"agent: {tool} [{kind}] -> {entry['status']}")  # no arguments: they may name masks
+        logger.info(
+            f"agent: {tool} [{kind}] -> {entry['status']}"
+        )  # no arguments: they may name masks
         await self.send({"type": "agent_action", **entry, "account": self.bank.snapshot()})
 
     def _verify_first(self, name: str) -> dict | None:
@@ -235,10 +290,16 @@ class AgentSession:
         if bank is None or name not in VERIFIED_ONLY or bank.verify.allows("account"):
             return None
         if bank.verify.snapshot()["level"] == "failed":
-            return {"status": "refused", "reason": "Identity check failed. Don't say which detail was wrong or discuss the account; offer a person."}
-        return {"status": "refused", "reason": "Verify the caller first.",
-                "ask": "Their full name, plus one of: date of birth, card's last 4 digits, phone number on file. "
-                       "Then call this tool again."}
+            return {
+                "status": "refused",
+                "reason": "Identity check failed. Don't say which detail was wrong or discuss the account; offer a person.",
+            }
+        return {
+            "status": "refused",
+            "reason": "Verify the caller first.",
+            "ask": "Their full name, plus one of: date of birth, card's last 4 digits, phone number on file. "
+            "Then call this tool again.",
+        }
 
     # ---------- action integrity
     def new_turn(self):
@@ -250,29 +311,51 @@ class AgentSession:
         """A correction for the LLM if the reply claims an action no tool backed, else None."""
         # "your card is frozen", "I filed the report when you first told me": true if done earlier in the call
         missing = phantom_claims(reply, self.turn_tools | self.done_tools)
-        if self.pending:  # a transfer already waits in the app: "approve it there" is true, not a claim
+        if (
+            self.pending
+        ):  # a transfer already waits in the app: "approve it there" is true, not a claim
             missing = [m for m in missing if m != "prepare_transfer"]
         if not missing:
-            if "?" not in reply and not self.turn_tools and not self._told and LOOKUP.search(reply.replace("’", "'")):
+            if (
+                "?" not in reply
+                and not self.turn_tools
+                and not self._told
+                and LOOKUP.search(reply.replace("’", "'"))
+            ):
                 self._told = True
-                return ("(System: you said you would look something up, but you called no tool, and the caller is "
-                        "waiting. Call it now and answer them.)")
+                return (
+                    "(System: you said you would look something up, but you called no tool, and the caller is "
+                    "waiting. Call it now and answer them.)"
+                )
             return None
         self.phantoms += missing
         logger.warning(f"agent: reply claimed {missing} without the tool call")
-        await self.send({"type": "agent_action", "tool": "integrity", "kind": "check", "status": "caught",
-                         "claimed": missing,
-                         "reason": f"Lulu claimed {', '.join(missing)} without doing it; she was told to fix it.",
-                         "t": time.time(), "account": self.bank.snapshot()})
-        return (f"(System: you told the caller you did this, but you did not call {', '.join(missing)}. "
-                "Call the tool now if the caller wants it, or tell the caller it is not done yet.)")
+        await self.send(
+            {
+                "type": "agent_action",
+                "tool": "integrity",
+                "kind": "check",
+                "status": "caught",
+                "claimed": missing,
+                "reason": f"Lulu claimed {', '.join(missing)} without doing it; she was told to fix it.",
+                "t": time.time(),
+                "account": self.bank.snapshot(),
+            }
+        )
+        return (
+            f"(System: you told the caller you did this, but you did not call {', '.join(missing)}. "
+            "Call the tool now if the caller wants it, or tell the caller it is not done yet.)"
+        )
 
     # ---------- read
     async def get_account_summary(self, args):
         b = self.bank
-        return {"balance_usdc": round(b.balance, 2), "card_status": b.card["status"],
-                "pending_approvals": len(self.pending),
-                "transfers_locked": b.transfers_locked_until > time.time()}
+        return {
+            "balance_usdc": round(b.balance, 2),
+            "card_status": b.card["status"],
+            "pending_approvals": len(self.pending),
+            "transfers_locked": b.transfers_locked_until > time.time(),
+        }
 
     async def get_recent_transactions(self, args):
         txs = self.bank.transactions
@@ -282,8 +365,10 @@ class AgentSession:
         return {"transactions": txs[: int(args.get("limit") or 6)]}
 
     async def list_payees(self, args):
-        return {"payees": [{"id": p["id"], "label": p["label"]} for p in self.bank.payees],
-                "note": "Saved payees only; names and addresses stay on the device."}
+        return {
+            "payees": [{"id": p["id"], "label": p["label"]} for p in self.bank.payees],
+            "note": "Saved payees only; names and addresses stay on the device.",
+        }
 
     async def search_help(self, args):
         """The bank's help articles, searched on this computer. Account articles open only
@@ -292,30 +377,61 @@ class AgentSession:
 
         idx = doc_index()
         if not idx:
-            return {"status": "error", "reason": "Help articles are unavailable; use get_policy_info."}
+            return {
+                "status": "error",
+                "reason": "Help articles are unavailable; use get_policy_info.",
+            }
         bank = getattr(self, "bank_session", None)
         verified = bool(bank and bank.verify.allows("account"))
-        hits = idx.search(str(args.get("question", "")), k=3, scopes=("general", "account") if verified else ("general",))
+        hits = idx.search(
+            str(args.get("question", "")),
+            k=3,
+            scopes=("general", "account") if verified else ("general",),
+        )
         self.help_hits = hits
-        return {"articles": [{"title": h["title"], "text": h["snippet"]} for h in hits if not h["locked"]],
-                "locked": [h["title"] for h in hits if h["locked"]] and "Account articles open after the caller is verified."}
+        return {
+            "articles": [
+                {"title": h["title"], "text": h["snippet"]} for h in hits if not h["locked"]
+            ],
+            "locked": [h["title"] for h in hits if h["locked"]]
+            and "Account articles open after the caller is verified.",
+        }
 
     async def get_policy_info(self, args):
         topic = args.get("topic", "")
-        return {"topic": topic, "info": POLICIES.get(topic, "No policy on that topic; offer a specialist.")}
+        return {
+            "topic": topic,
+            "info": POLICIES.get(topic, "No policy on that topic; offer a specialist."),
+        }
 
     # ---------- protective
     async def freeze_card(self, args):
         self.bank.card["status"] = "frozen"
-        return {"status": "done", "card_status": "frozen", "undo": "Unfreeze in the app, or ask Lulu when it is safe."}
+        return {
+            "status": "done",
+            "card_status": "frozen",
+            "undo": "Unfreeze in the app, or ask Lulu when it is safe.",
+        }
 
     async def open_dispute(self, args):
-        tx = next((t for t in self.bank.transactions if t["id"] == args.get("transaction_id")), None)
+        tx = next(
+            (t for t in self.bank.transactions if t["id"] == args.get("transaction_id")), None
+        )
         if not tx:
-            return {"status": "refused", "reason": "No such transaction: look it up with get_recent_transactions."}
-        ticket = self._ticket("dispute", {"transaction": tx["id"], "reason": args.get("reason", "")})
-        return {"status": "done", "ticket": ticket, "merchant": tx["merchant"], "amount": tx["amount"],
-                "next": POLICIES["disputes"]}
+            return {
+                "status": "refused",
+                "reason": "No such transaction: look it up with get_recent_transactions.",
+            }
+        ticket = self._ticket(
+            "dispute", {"transaction": tx["id"], "reason": args.get("reason", "")}
+        )
+        return {
+            "status": "done",
+            "ticket": ticket,
+            "merchant": tx["merchant"],
+            "amount": tx["amount"],
+            "next": POLICIES["disputes"],
+        }
 
     async def report_scam(self, args):
         self.bank.transfers_locked_until = time.time() + 24 * 3600
@@ -323,15 +439,29 @@ class AgentSession:
         return {"status": "done", "ticket": ticket, "transfers_locked_hours": 24}
 
     async def schedule_callback(self, args):
-        ticket = self._ticket("callback", {"when": args.get("when", ""), "topic": args.get("topic", "")})
+        ticket = self._ticket(
+            "callback", {"when": args.get("when", ""), "topic": args.get("topic", "")}
+        )
         return {"status": "done", "ticket": ticket, "when": args.get("when", "")}
 
     async def transfer_to_human(self, args):
-        ticket = self._ticket("handoff", {"reason": args.get("reason", ""), "summary": args.get("summary", "")})
-        await self.send({"type": "handoff", "reason": args.get("reason", ""), "summary": args.get("summary", ""),
-                         "ticket": ticket})
-        return {"status": "done", "ticket": ticket, "wait_minutes": 2,
-                "note": "A specialist joins with the redacted summary; nothing raw is shared."}
+        ticket = self._ticket(
+            "handoff", {"reason": args.get("reason", ""), "summary": args.get("summary", "")}
+        )
+        await self.send(
+            {
+                "type": "handoff",
+                "reason": args.get("reason", ""),
+                "summary": args.get("summary", ""),
+                "ticket": ticket,
+            }
+        )
+        return {
+            "status": "done",
+            "ticket": ticket,
+            "wait_minutes": 2,
+            "note": "A specialist joins with the redacted summary; nothing raw is shared.",
+        }
 
     # ---------- money / account (approval in the app)
     async def prepare_transfer(self, args):
@@ -346,11 +476,21 @@ class AgentSession:
         except ValueError:
             return {"status": "refused", "reason": "Unclear amount: ask the caller for it."}
         if amount <= 0 or amount > self.bank.balance:
-            return {"status": "refused", "reason": "The amount must be more than zero and no more than the balance."}
+            return {
+                "status": "refused",
+                "reason": "The amount must be more than zero and no more than the balance.",
+            }
         if amount > 10000:
             return {"status": "refused", "reason": "Over the $10,000 daily limit for transfers."}
-        return await self._approval("transfer", {"payee_id": payee["id"], "payee_label": payee["label"],
-                                                 "amount": amount, "memo": args.get("memo", "")})
+        return await self._approval(
+            "transfer",
+            {
+                "payee_id": payee["id"],
+                "payee_label": payee["label"],
+                "amount": amount,
+                "memo": args.get("memo", ""),
+            },
+        )
 
     async def update_contact(self, args):
         refused = self._guard_risky("Changing contact details")
@@ -358,13 +498,20 @@ class AgentSession:
             return refused
         field = args.get("field")
         if field not in ("phone", "email"):
-            return {"status": "refused", "reason": "Only the phone number or email can be changed on a call."}
+            return {
+                "status": "refused",
+                "reason": "Only the phone number or email can be changed on a call.",
+            }
         token = str(args.get("new_value", "")).strip()
         value = self.vault.get(token) if self.vault else None
         if not value:
-            return {"status": "refused",
-                    "reason": "Pass the new value as the mask the caller's words became, e.g. [PHONE_1]."}
-        return await self._approval("contact", {"field": field, "token": token}, local={"value": value})
+            return {
+                "status": "refused",
+                "reason": "Pass the new value as the mask the caller's words became, e.g. [PHONE_1].",
+            }
+        return await self._approval(
+            "contact", {"field": field, "token": token}, local={"value": value}
+        )
 
     async def unfreeze_card(self, args):
         refused = self._guard_risky("Unfreezing the card")
@@ -376,9 +523,14 @@ class AgentSession:
     async def _approval(self, kind: str, shown: dict, local: dict | None = None) -> dict:
         aid = f"a{next(self._ids)}"
         self.pending[aid] = {"kind": kind, "shown": shown, "local": local or {}}
-        await self.send({"type": "approval", "id": aid, "kind": kind, **shown, "account": self.bank.snapshot()})
-        return {"status": "awaiting_approval_in_app", "approval_id": aid,
-                "say": "Tell the caller to check their phone and approve it there."}
+        await self.send(
+            {"type": "approval", "id": aid, "kind": kind, **shown, "account": self.bank.snapshot()}
+        )
+        return {
+            "status": "awaiting_approval_in_app",
+            "approval_id": aid,
+            "say": "Tell the caller to check their phone and approve it there.",
+        }
 
     async def decide_approval(self, aid: str, approve: bool) -> dict:
         """The app's answer. A transfer is checked once more as it is approved."""
@@ -392,11 +544,19 @@ class AgentSession:
             if self.risk()["elevated"]:  # something was said after it was prepared
                 return {"status": "paused", "kind": kind}
             self.bank.balance -= shown["amount"]
-            self.bank.transactions.insert(0, {"id": f"t{len(self.bank.transactions) + 1}", "date": "Today",
-                                              "merchant": f"To your {shown['payee_label']}",
-                                              "amount": -shown["amount"]})
+            self.bank.transactions.insert(
+                0,
+                {
+                    "id": f"t{len(self.bank.transactions) + 1}",
+                    "date": "Today",
+                    "merchant": f"To your {shown['payee_label']}",
+                    "amount": -shown["amount"],
+                },
+            )
         elif kind == "contact":
-            self.bank.contact[shown["field"]] = written(shown["field"], item["local"]["value"])  # raw, local only
+            self.bank.contact[shown["field"]] = written(
+                shown["field"], item["local"]["value"]
+            )  # raw, local only
         elif kind == "unfreeze":
             self.bank.card["status"] = "active"
         self.approved.append(item)
@@ -411,7 +571,10 @@ class AgentSession:
         for p in self.bank.payees:
             if ref.lower() in (p["id"], p["label"]):
                 return p
-            if name and (name.lower() in p["name"].lower() or p["name"].lower().split()[0] == name.lower().split()[0]):
+            if name and (
+                name.lower() in p["name"].lower()
+                or p["name"].lower().split()[0] == name.lower().split()[0]
+            ):
                 return p
         return None
 
@@ -439,38 +602,112 @@ class AgentSession:
     def tools(self) -> list[FunctionSchema]:
         def tool(name, kind, description, properties=None, required=None):
             async def handler(params: FunctionCallParams):
-                await params.result_callback(await self.run_tool(name, dict(params.arguments or {}), kind))
+                await params.result_callback(
+                    await self.run_tool(name, dict(params.arguments or {}), kind)
+                )
 
-            return FunctionSchema(name=name, description=description, properties=properties or {},
-                                  required=required or [], handler=handler)
+            return FunctionSchema(
+                name=name,
+                description=description,
+                properties=properties or {},
+                required=required or [],
+                handler=handler,
+            )
 
         s = {"type": "string"}
         return [
-            tool("get_account_summary", "read", "Balance, card status, pending approvals, whether transfers are locked."),
-            tool("get_recent_transactions", "read", "Recent transactions, optionally filtered by merchant.",
-                 {"merchant": {**s, "description": "Part of the merchant name"},
-                  "limit": {"type": "integer", "description": "How many, default 6"}}),
+            tool(
+                "get_account_summary",
+                "read",
+                "Balance, card status, pending approvals, whether transfers are locked.",
+            ),
+            tool(
+                "get_recent_transactions",
+                "read",
+                "Recent transactions, optionally filtered by merchant.",
+                {
+                    "merchant": {**s, "description": "Part of the merchant name"},
+                    "limit": {"type": "integer", "description": "How many, default 6"},
+                },
+            ),
             tool("list_payees", "read", "The saved payees, as ids and relationship labels."),
-            tool("search_help", "read", "Search the bank's help articles (fees, limits, disputes, scams, cards).",
-                 {"question": {**s, "description": "The caller's question, masks as they are"}}, ["question"]),
-            tool("get_policy_info", "read", "Wallet policy on a topic.",
-                 {"topic": {**s, "enum": list(POLICIES)}}, ["topic"]),
-            tool("freeze_card", "protective", "Freeze the card now (lost, stolen, unknown charges or logins).",
-                 {"reason": s}, ["reason"]),
-            tool("open_dispute", "protective", "Dispute a transaction the caller does not recognise.",
-                 {"transaction_id": s, "reason": s}, ["transaction_id", "reason"]),
-            tool("report_scam", "protective", "Report a scam attempt; locks transfers for 24 hours.",
-                 {"summary": {**s, "description": "What happened, with masks as they are"}}, ["summary"]),
-            tool("schedule_callback", "protective", "Book a callback from a specialist.",
-                 {"when": s, "topic": {**s, "description": "What it is about, if the caller said"}}, ["when"]),
-            tool("transfer_to_human", "protective", "Hand the call to a human specialist with a short summary.",
-                 {"reason": s, "summary": {**s, "description": "What the caller needs, masks as they are"}},
-                 ["reason", "summary"]),
-            tool("prepare_transfer", "money", "Prepare a transfer to a saved payee; the caller approves it in the app.",
-                 {"payee": {**s, "description": "Payee id or label from list_payees, or the [NAME_n] mask"},
-                  "amount": {**s, "description": "Amount in USDC"}, "memo": s}, ["payee", "amount"]),
-            tool("update_contact", "account", "Change the phone number or email; the caller approves it in the app.",
-                 {"field": {**s, "enum": ["phone", "email"]},
-                  "new_value": {**s, "description": "The mask, e.g. [PHONE_1] or [EMAIL_1]"}}, ["field", "new_value"]),
-            tool("unfreeze_card", "account", "Unfreeze the card; the caller approves it in the app."),
+            tool(
+                "search_help",
+                "read",
+                "Search the bank's help articles (fees, limits, disputes, scams, cards).",
+                {"question": {**s, "description": "The caller's question, masks as they are"}},
+                ["question"],
+            ),
+            tool(
+                "get_policy_info",
+                "read",
+                "Wallet policy on a topic.",
+                {"topic": {**s, "enum": list(POLICIES)}},
+                ["topic"],
+            ),
+            tool(
+                "freeze_card",
+                "protective",
+                "Freeze the card now (lost, stolen, unknown charges or logins).",
+                {"reason": s},
+                ["reason"],
+            ),
+            tool(
+                "open_dispute",
+                "protective",
+                "Dispute a transaction the caller does not recognise.",
+                {"transaction_id": s, "reason": s},
+                ["transaction_id", "reason"],
+            ),
+            tool(
+                "report_scam",
+                "protective",
+                "Report a scam attempt; locks transfers for 24 hours.",
+                {"summary": {**s, "description": "What happened, with masks as they are"}},
+                ["summary"],
+            ),
+            tool(
+                "schedule_callback",
+                "protective",
+                "Book a callback from a specialist.",
+                {"when": s, "topic": {**s, "description": "What it is about, if the caller said"}},
+                ["when"],
+            ),
+            tool(
+                "transfer_to_human",
+                "protective",
+                "Hand the call to a human specialist with a short summary.",
+                {
+                    "reason": s,
+                    "summary": {**s, "description": "What the caller needs, masks as they are"},
+                },
+                ["reason", "summary"],
+            ),
+            tool(
+                "prepare_transfer",
+                "money",
+                "Prepare a transfer to a saved payee; the caller approves it in the app.",
+                {
+                    "payee": {
+                        **s,
+                        "description": "Payee id or label from list_payees, or the [NAME_n] mask",
+                    },
+                    "amount": {**s, "description": "Amount in USDC"},
+                    "memo": s,
+                },
+                ["payee", "amount"],
+            ),
+            tool(
+                "update_contact",
+                "account",
+                "Change the phone number or email; the caller approves it in the app.",
+                {
+                    "field": {**s, "enum": ["phone", "email"]},
+                    "new_value": {**s, "description": "The mask, e.g. [PHONE_1] or [EMAIL_1]"},
+                },
+                ["field", "new_value"],
+            ),
+            tool(
+                "unfreeze_card", "account", "Unfreeze the card; the caller approves it in the app."
+            ),
         ]

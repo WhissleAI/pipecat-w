@@ -324,4 +324,6 @@ def test_an_identity_detail_is_not_a_topic_but_crisis_words_still_are():
 
     assert topic("The card says [CARD_1].", kind="card", field="cards[K-1]") == "other"
     assert topic("I was born [DOB_1].", kind="date", field="customer.dob") == "other"
-    assert topic("It's [CARD_1]. I want to kill myself.", kind="card", field="cards[K-1]") == "crisis"
+    assert (
+        topic("It's [CARD_1]. I want to kill myself.", kind="card", field="cards[K-1]") == "crisis"
+    )

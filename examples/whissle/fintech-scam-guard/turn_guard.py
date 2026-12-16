@@ -29,7 +29,9 @@ from pipecat.frames.frames import Frame, LLMSetToolsFrame, TranscriptionFrame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.services.whissle.arc_tagger import ArcTaggerProcessor, ArcTagsFrame
 
-ADAPTERS = Path(os.environ.get("ARC_GUARD_DIR", Path(__file__).resolve().parents[4] / "arc-guard-adapters"))
+ADAPTERS = Path(
+    os.environ.get("ARC_GUARD_DIR", Path(__file__).resolve().parents[4] / "arc-guard-adapters")
+)
 
 #: shadow: the adapters run and are shown, and the log records what the guard
 #: would have done with them, but only the caller's story decides. enforce: the adapters decide
@@ -69,9 +71,18 @@ class AdapterStepper:
         for j, r in enumerate(readouts):
             out = self.adapter.step(r, r["index"], speaker, final and j == len(readouts) - 1)
             self._snapshots[r["index"]] = self.adapter.snapshot()
-            steps.append({"word": r.get("word", ""), "scam": round(float(out.get("scam") or 0), 2),
-                          "scam_on": bool(out.get("scam_on"))})
-            keep = out if (out.get("flow") or out.get("distress")) else {"scam": out.get("scam"), "scam_on": out.get("scam_on")}
+            steps.append(
+                {
+                    "word": r.get("word", ""),
+                    "scam": round(float(out.get("scam") or 0), 2),
+                    "scam_on": bool(out.get("scam_on")),
+                }
+            )
+            keep = (
+                out
+                if (out.get("flow") or out.get("distress"))
+                else {"scam": out.get("scam"), "scam_on": out.get("scam_on")}
+            )
             self.out = {**(self.out or {}), **keep}
         return steps
 
@@ -100,17 +111,29 @@ def load_arc_guard():
 
 
 class TurnGuard(FrameProcessor):
-    def __init__(self, agent: AgentSession, arc: ArcTaggerProcessor, send, adapter=None, mode: str | None = None,
-                 bank=None, **kwargs):
+    def __init__(
+        self,
+        agent: AgentSession,
+        arc: ArcTaggerProcessor,
+        send,
+        adapter=None,
+        mode: str | None = None,
+        bank=None,
+        **kwargs,
+    ):
         super().__init__(**kwargs)
         self._agent = agent
-        self._bank = bank  # the call's BankSession: hears the route, gives Lulu value-free bank state
+        self._bank = (
+            bank  # the call's BankSession: hears the route, gives Lulu value-free bank state
+        )
         self._send = send
         self._adapter = adapter  # an ArcGuard runtime (arc-guard-adapters), or None
         mode = mode or MODE
         self.enforce = bool(adapter) and mode == "enforce" and adapter_released(adapter)
         if adapter and mode == "enforce" and not self.enforce:
-            logger.warning("Arc Guard adapters: enforce asked, but the artifact is not marked released: shadow only")
+            logger.warning(
+                "Arc Guard adapters: enforce asked, but the artifact is not marked released: shadow only"
+            )
         self._stepper = AdapterStepper(adapter) if adapter else None
         self._last_out: dict | None = None
         self._allowed: list[str] | None = None
@@ -128,7 +151,9 @@ class TurnGuard(FrameProcessor):
         steps = self._stepper.step(readouts, "agent" if speaker == "agent" else "caller", final)
         self._last_out = self._stepper.out
         if speaker != "agent":
-            await self._send({"type": "adapter", "steps": steps[-12:], "out": _rounded(self._last_out)})
+            await self._send(
+                {"type": "adapter", "steps": steps[-12:], "out": _rounded(self._last_out)}
+            )
 
     # ---------- the graph, every caller turn
     async def _decide(self, frame: TranscriptionFrame) -> TranscriptionFrame:
@@ -141,7 +166,11 @@ class TurnGuard(FrameProcessor):
         agent.scam_story = story
         agent.hard_news = agent.hard_news or bool(HARD_NEWS.search(frame.text or ""))
         decision = decide(signs, self._last_out if self.enforce else None, locked, crisis, story)
-        shadow = decide(signs, self._last_out, locked, crisis, story)["route"] if self._last_out and not self.enforce else None
+        shadow = (
+            decide(signs, self._last_out, locked, crisis, story)["route"]
+            if self._last_out and not self.enforce
+            else None
+        )
         decision["shadow_route"] = shadow
         agent.guard = decision
         self.decisions.append(decision)
@@ -155,16 +184,32 @@ class TurnGuard(FrameProcessor):
             frame.text = f"(Guard: {decision['guidance']}) {frame.text}"
         if self._bank:
             self._bank.on_guard(decision)
-        note = self._bank.llm_note() if self._bank else None  # verification, links, next step: no values
+        note = (
+            self._bank.llm_note() if self._bank else None
+        )  # verification, links, next step: no values
         if note:
             frame.text = f"(Bank: {note}) {frame.text}"
         off = sorted(set(agent.tool_names()) - set(decision["allowed"]))
-        logger.info(f"guard: {decision['route']} ({decision['level']}), {len(off)} tools off"
-                    + (f"; adapters (shadow) would: {shadow}" if shadow else ""))
-        await self._send({"type": "guard", "route": decision["route"], "level": decision["level"],
-                          "reasons": decision["reasons"], "signs": list(signs), "off": off, "flow": decision["flow"],
-                          "adapter": _rounded(self._last_out), "shadow_route": shadow,
-                          "adapter_mode": "enforce" if self.enforce else ("shadow" if self._adapter else "off")})
+        logger.info(
+            f"guard: {decision['route']} ({decision['level']}), {len(off)} tools off"
+            + (f"; adapters (shadow) would: {shadow}" if shadow else "")
+        )
+        await self._send(
+            {
+                "type": "guard",
+                "route": decision["route"],
+                "level": decision["level"],
+                "reasons": decision["reasons"],
+                "signs": list(signs),
+                "off": off,
+                "flow": decision["flow"],
+                "adapter": _rounded(self._last_out),
+                "shadow_route": shadow,
+                "adapter_mode": "enforce"
+                if self.enforce
+                else ("shadow" if self._adapter else "off"),
+            }
+        )
         return frame
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):

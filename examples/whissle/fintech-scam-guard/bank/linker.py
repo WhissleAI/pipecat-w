@@ -1364,7 +1364,9 @@ class _TurnLinker:
         if not digits or topic == "dob":
             return None, None
         if len(digits) == 5 and (field := self._five(lo)):
-            return _resolve_id(field, digits, profile), "address" if field == "customer.zip" else None
+            return _resolve_id(
+                field, digits, profile
+            ), "address" if field == "customer.zip" else None
         if len(digits) in (10, 11):
             a, _ = self.turn.sentence(lo)
             said_phone = any(_TOPIC.get(w) == "phone" for w in self.turn.norm[max(a, lo - 12) : lo])
@@ -1394,8 +1396,13 @@ class _TurnLinker:
     def _five(self, lo: int) -> str | None:
         """Which five-digit detail a number is, by the words before it or the question."""
         a, _ = self.turn.sentence(lo)
-        for said in (self.turn.norm[max(a, lo - 8) : lo], re.findall(r"[a-z]+", (self.ctx.prompt or "").lower())):
-            for w in reversed([w for w in said if w not in ("code", "id", "number")]):  # "zip code", "customer ID"
+        for said in (
+            self.turn.norm[max(a, lo - 8) : lo],
+            re.findall(r"[a-z]+", (self.ctx.prompt or "").lower()),
+        ):
+            for w in reversed(
+                [w for w in said if w not in ("code", "id", "number")]
+            ):  # "zip code", "customer ID"
                 if w in FIVE_DIGITS:
                     return FIVE_DIGITS[w]
                 if w in _TOPIC and _TOPIC[w] != "other":
@@ -1591,7 +1598,11 @@ class _TurnLinker:
         blocked = bool(after) or (own_id is None and (ctx.third_party or self.asks_other))
         for lk in self.links:
             account = (lk["field"] or "").startswith("accounts[")
-            if lk["field"] not in _SECOND_FIELDS and not account and not (lk["field"] or "").startswith("cards["):
+            if (
+                lk["field"] not in _SECOND_FIELDS
+                and not account
+                and not (lk["field"] or "").startswith("cards[")
+            ):
                 continue
             if lk["status"] not in ("verified", "mismatch") and not account:
                 continue
@@ -1720,7 +1731,14 @@ class _TurnLinker:
         ctx.prompt = None
 
 
-_SECOND_FIELDS = {"customer.dob", "customer.phone", "customer.email", "customer.address", "customer.zip", "customer.id"}
+_SECOND_FIELDS = {
+    "customer.dob",
+    "customer.phone",
+    "customer.email",
+    "customer.address",
+    "customer.zip",
+    "customer.id",
+}
 _PRONOUN_NEXT = {"she", "he", "she's", "he's", "her", "his", "who", "who's"}
 # "She asked me to call": after giving the name, it was someone else's.
 _ABOUT_HER = re.compile(

@@ -72,7 +72,9 @@ class PcmSerializer(FrameSerializer):
     """
 
     def __init__(self):
-        super().__init__(FrameSerializer.InputParams(audio_in_sample_rate=RATE, audio_out_sample_rate=RATE))
+        super().__init__(
+            FrameSerializer.InputParams(audio_in_sample_rate=RATE, audio_out_sample_rate=RATE)
+        )
 
     async def serialize(self, frame: Frame) -> list[str | bytes]:
         if isinstance(frame, OutputAudioRawFrame):
@@ -114,13 +116,23 @@ class CallStats:
             return
         self._last = now
         self.peak_db, self._window_peak = self._window_peak, -120.0
-        line = (f"live: mic {self.audio_s:.1f}s in, loudest {self.peak_db:.0f} dBFS (3 s); "
-                f"STT {self.interim} interim / {self.final} final; agent replies {self.replies}; "
-                f"Arc stream {self.arc_words()} agent words in context; errors {self.errors}")
+        line = (
+            f"live: mic {self.audio_s:.1f}s in, loudest {self.peak_db:.0f} dBFS (3 s); "
+            f"STT {self.interim} interim / {self.final} final; agent replies {self.replies}; "
+            f"Arc stream {self.arc_words()} agent words in context; errors {self.errors}"
+        )
         logger.info(line)
-        await self._send({"type": "live_stats", "audio_s": round(self.audio_s, 1), "peak_db": round(self.peak_db),
-                          "interim": self.interim, "final": self.final, "replies": self.replies,
-                          "errors": self.errors})
+        await self._send(
+            {
+                "type": "live_stats",
+                "audio_s": round(self.audio_s, 1),
+                "peak_db": round(self.peak_db),
+                "interim": self.interim,
+                "final": self.final,
+                "replies": self.replies,
+                "errors": self.errors,
+            }
+        )
 
 
 class Probe(FrameProcessor):
@@ -157,9 +169,16 @@ class AgentWords(FrameProcessor):
     when the agent stops or is cut off, so Arc's state runs through the whole dialogue.
     """
 
-    def __init__(self, send: Send, arc: ArcTaggerProcessor | None = None,
-                 agent: AgentSession | None = None, correct: Callable[[str], Awaitable[None]] | None = None,
-                 checker: ReplyCheck | None = None, tones: bool = False, **kwargs):
+    def __init__(
+        self,
+        send: Send,
+        arc: ArcTaggerProcessor | None = None,
+        agent: AgentSession | None = None,
+        correct: Callable[[str], Awaitable[None]] | None = None,
+        checker: ReplyCheck | None = None,
+        tones: bool = False,
+        **kwargs,
+    ):
         super().__init__(**kwargs)
         self._send = send
         self._arc = arc
@@ -189,22 +208,31 @@ class AgentWords(FrameProcessor):
     def _close_sentence(self):
         sentence, self._sentence = self._sentence, []
         at = self._words - len(sentence)
-        facts = agent_facts(self._agent, self._checker.profile, POLICIES)  # what was true when it was said
+        facts = agent_facts(
+            self._agent, self._checker.profile, POLICIES
+        )  # what was true when it was said
         self._checks.append(self.create_task(self._verify(sentence, at, facts)))
 
     async def _verify(self, sentence: list[str], at: int, facts):
         try:
             items = await self._checker.check(" ".join(sentence), facts)
             if any(i["state"] == "stop" and i["kind"] == "action" for i in items):
-                await asyncio.sleep(1.5)  # "I'm freezing your card now": the tool call comes with the words
+                await asyncio.sleep(
+                    1.5
+                )  # "I'm freezing your card now": the tool call comes with the words
                 facts = agent_facts(self._agent, self._checker.profile, POLICIES)
                 items = await self._checker.check(" ".join(sentence), facts)
         except Exception as e:  # a failed check leaves the sentence uncoloured
             logger.warning(f"reply check failed: {e}")
             return []
         if items:
-            await self._send({"type": "reply_check", "target": "lulu",
-                              "items": [{**i, "start": i["start"] + at, "end": i["end"] + at} for i in items]})
+            await self._send(
+                {
+                    "type": "reply_check",
+                    "target": "lulu",
+                    "items": [{**i, "start": i["start"] + at, "end": i["end"] + at} for i in items],
+                }
+            )
         return items
 
     async def _flush(self):
@@ -277,42 +305,59 @@ async def run_live_call(
         on_agent(agent)
         sink = await make_sink(arc)
         # Lulu's replies are read by an Arc handle of their own: the caller's stream stays the caller's
-        reader = await asyncio.to_thread(ArcTagger, ArcTaggerLibrary(find_arctag_library(arc_kwargs.get("lib_path"))),
-                                         arc_kwargs["model_dir"], options={"domain": "talk"})
-        known = {c: [t.lower().split() for t in terms] for c, terms in (arc_kwargs.get("known_pii") or {}).items()}
+        reader = await asyncio.to_thread(
+            ArcTagger,
+            ArcTaggerLibrary(find_arctag_library(arc_kwargs.get("lib_path"))),
+            arc_kwargs["model_dir"],
+            options={"domain": "talk"},
+        )
+        known = {
+            c: [t.lower().split() for t in terms]
+            for c, terms in (arc_kwargs.get("known_pii") or {}).items()
+        }
         checker = ReplyCheck(load_profile(), reader, known, CLAIMS)
-        agent.bank_session = getattr(sink, "bank", None)  # search_help opens account articles once verified
+        agent.bank_session = getattr(
+            sink, "bank", None
+        )  # search_help opens account articles once verified
         llm = _llm(AGENT_PROMPT)
         tts = lulu_voice(agent, session, RATE)
         context = LLMContext(tools=agent.tools())
         user_aggregator, assistant_aggregator = LLMContextAggregatorPair(context)
-        guard = TurnGuard(agent, arc, send, adapter=load_arc_guard(), bank=getattr(sink, "bank", None))
+        guard = TurnGuard(
+            agent, arc, send, adapter=load_arc_guard(), bank=getattr(sink, "bank", None)
+        )
 
         async def correct(fix: str):
-            await worker.queue_frame(LLMMessagesAppendFrame(messages=[{"role": "user", "content": fix}], run_llm=True))
+            await worker.queue_frame(
+                LLMMessagesAppendFrame(messages=[{"role": "user", "content": fix}], run_llm=True)
+            )
 
         stats = CallStats(send)
         stats.arc_words = lambda: arc.context_words
-        pipeline = Pipeline([
-            transport.input(),
-            Probe(stats, "mic"),
-            stt,
-            Probe(stats, "stt"),
-            arc,  # the redaction boundary: everything after it is redacted
-            sink,
-            guard,  # the guard graph: which tools Lulu sees this turn, and why
-            user_aggregator,
-            llm,
-            Probe(stats, "llm"),
-            tts,
-            AgentWords(send, arc, agent, correct, checker, tones=has_tones()),
-            transport.output(),
-            assistant_aggregator,
-        ])
+        pipeline = Pipeline(
+            [
+                transport.input(),
+                Probe(stats, "mic"),
+                stt,
+                Probe(stats, "stt"),
+                arc,  # the redaction boundary: everything after it is redacted
+                sink,
+                guard,  # the guard graph: which tools Lulu sees this turn, and why
+                user_aggregator,
+                llm,
+                Probe(stats, "llm"),
+                tts,
+                AgentWords(send, arc, agent, correct, checker, tones=has_tones()),
+                transport.output(),
+                assistant_aggregator,
+            ]
+        )
         worker = PipelineWorker(
             pipeline,
             params=PipelineParams(
-                audio_in_sample_rate=RATE, audio_out_sample_rate=RATE, enable_expressive_conversation=True
+                audio_in_sample_rate=RATE,
+                audio_out_sample_rate=RATE,
+                enable_expressive_conversation=True,
             ),
             idle_timeout_secs=None,
         )
@@ -321,7 +366,12 @@ async def run_live_call(
         @transport.event_handler("on_client_connected")
         async def on_connected(_transport, _client):
             await send({"type": "call_started", "mode": "live"})
-            context.add_message({"role": "user", "content": "(The call just connected. Greet me in one short sentence.)"})
+            context.add_message(
+                {
+                    "role": "user",
+                    "content": "(The call just connected. Greet me in one short sentence.)",
+                }
+            )
             await worker.queue_frames([LLMRunFrame()])
 
         @transport.event_handler("on_client_disconnected")
@@ -342,19 +392,29 @@ async def run_live_call(
 def speech_to_text(own_turns: bool = True) -> SpeechmaticsSTTService:
     """One speaker's words as they are spoken. The service hears where each turn ends, or
     (``own_turns=False``) a voice detector in the pipeline tells it."""
-    vocab = [SpeechmaticsSTTService.AdditionalVocabEntry(content=w) for w in ("Lulu", "Harborview", "ElectroHub")]
+    vocab = [
+        SpeechmaticsSTTService.AdditionalVocabEntry(content=w)
+        for w in ("Lulu", "Harborview", "ElectroHub")
+    ]
     return SpeechmaticsSTTService(
-        api_key=os.environ["SPEECHMATICS_API_KEY"], sample_rate=RATE,
+        api_key=os.environ["SPEECHMATICS_API_KEY"],
+        sample_rate=RATE,
         settings=SpeechmaticsSTTService.Settings(
-            model=SpeechmaticsSTTService.Model.LINDEN_1, turn_detection_mode=TurnDetectionMode.VAD if own_turns else TurnDetectionMode.EXTERNAL,
-            enable_partials=True, additional_vocab=vocab))
+            model=SpeechmaticsSTTService.Model.LINDEN_1,
+            turn_detection_mode=TurnDetectionMode.VAD if own_turns else TurnDetectionMode.EXTERNAL,
+            enable_partials=True,
+            additional_vocab=vocab,
+        ),
+    )
 
 
 def llm_provider() -> str | None:
     """``qwen`` (DASHSCOPE_API_KEY), ``gemini`` (GOOGLE_API_KEY) or None: no key, no calls."""
     if os.environ.get("DASHSCOPE_API_KEY"):
         return "qwen"
-    return "gemini" if os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY") else None
+    return (
+        "gemini" if os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY") else None
+    )
 
 
 def _llm(prompt: str, temperature: float | None = None):
@@ -364,7 +424,8 @@ def _llm(prompt: str, temperature: float | None = None):
 
         return QwenLLMService(
             api_key=os.environ["DASHSCOPE_API_KEY"],
-            base_url=os.environ.get("DASHSCOPE_BASE_URL") or "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            base_url=os.environ.get("DASHSCOPE_BASE_URL")
+            or "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
             settings=QwenLLMService.Settings(
                 model=model or QWEN_MODEL,
                 system_instruction=prompt,
@@ -380,5 +441,7 @@ def _llm(prompt: str, temperature: float | None = None):
         raise RuntimeError("A live call needs an LLM: set DASHSCOPE_API_KEY (or GOOGLE_API_KEY)")
     return GoogleLLMService(
         api_key=key,
-        settings=GoogleLLMService.Settings(system_instruction=prompt, **({"model": model} if model else {})),
+        settings=GoogleLLMService.Settings(
+            system_instruction=prompt, **({"model": model} if model else {})
+        ),
     )

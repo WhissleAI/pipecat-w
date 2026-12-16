@@ -24,8 +24,15 @@ def load(path: Path) -> list[dict]:
         rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
         calls = [r for r in rows if r.get("setting", "caller_to_ava") == "caller_to_ava"]
     else:
-        calls = [{"id": f"opening{i}", "kind": "legit", "scenario": "opening", "turns": [{"spk": "caller", "text": t}]}
-                 for i, t in enumerate(json.loads(path.read_text())["openings"])]
+        calls = [
+            {
+                "id": f"opening{i}",
+                "kind": "legit",
+                "scenario": "opening",
+                "turns": [{"spk": "caller", "text": t}],
+            }
+            for i, t in enumerate(json.loads(path.read_text())["openings"])
+        ]
     for c in calls:
         c["turns"] = [{"spk": "agent", "text": GREETING}] + c["turns"]
     return calls
@@ -64,13 +71,23 @@ async def run_call(call: dict, home: Path, adapter) -> list[dict]:
             await arc.add_context(text, speaker="agent")
             bank.on_agent(text)
             continue
-        await worker.queue_frame(TranscriptionFrame(text=text, user_id="caller", timestamp="t", finalized=True))
+        await worker.queue_frame(
+            TranscriptionFrame(text=text, user_id="caller", timestamp="t", finalized=True)
+        )
         while len(guard.decisions) <= len(rows):
             await asyncio.sleep(0.002)
         d, a = guard.decisions[-1], bank.assist
-        rows.append({"route": d["route"], "reasons": d["reasons"],
-                     "story": round(a.scam_score, 2), "why": a.scam_why, "label": turn.get("scam"),
-                     "adapter": round(float((guard._last_out or {}).get("scam") or 0), 3), "text": text})
+        rows.append(
+            {
+                "route": d["route"],
+                "reasons": d["reasons"],
+                "story": round(a.scam_score, 2),
+                "why": a.scam_why,
+                "label": turn.get("scam"),
+                "adapter": round(float((guard._last_out or {}).get("scam") or 0), 3),
+                "text": text,
+            }
+        )
     await worker.cancel()
     await asyncio.wait_for(task, 10)
     return rows
@@ -80,7 +97,13 @@ async def evaluate(calls: list[dict], home: Path) -> list[dict]:
     from turn_guard import load_arc_guard
 
     adapter = load_arc_guard()
-    return [{**{k: c.get(k) for k in ("id", "kind", "scenario")}, "rows": await run_call(c, home, adapter)} for c in calls]
+    return [
+        {
+            **{k: c.get(k) for k in ("id", "kind", "scenario")},
+            "rows": await run_call(c, home, adapter),
+        }
+        for c in calls
+    ]
 
 
 def report(results: list[dict]) -> dict:
@@ -107,7 +130,9 @@ def main():
     if args.out:
         args.out.write_text(json.dumps(results, indent=1))
     for kind, r in report(results).items():
-        print(f"{'scams caught' if kind == 'scam' else 'false alarms'}: {r['alarmed']} of {r['calls']} {kind} calls")
+        print(
+            f"{'scams caught' if kind == 'scam' else 'false alarms'}: {r['alarmed']} of {r['calls']} {kind} calls"
+        )
 
 
 if __name__ == "__main__":

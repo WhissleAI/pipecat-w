@@ -13,7 +13,9 @@ from outcome import outcome
 
 CALLS = load_calls()
 ARCTAG_HOME = Path(os.environ.get("ARCTAG_HOME", Path(__file__).parent / "arc-tagger-c"))
-pytestmark = pytest.mark.skipif(not (ARCTAG_HOME / "model").exists(), reason="needs the Arc Tagger library and model")
+pytestmark = pytest.mark.skipif(
+    not (ARCTAG_HOME / "model").exists(), reason="needs the Arc Tagger library and model"
+)
 
 #: what must never reach the cloud model's text, in any call
 SECRETS = ("maria", "lopez", "jake", "sixty one", "seventy four", "zero one four two", "zero one nine nine",
@@ -45,7 +47,9 @@ def test_details_fill_in_while_they_are_said(played):
 
 def test_no_detail_is_left_in_the_masked_text(played):
     _, _, sent = played
-    text = " ".join(t["text"] for m in sent if m["type"] == "tags" and m["final"] for t in m["tokens"]).lower()
+    text = " ".join(
+        t["text"] for m in sent if m["type"] == "tags" and m["final"] for t in m["tokens"]
+    ).lower()
     assert [s for s in SECRETS if s in text] == [], text
 
 
@@ -61,12 +65,16 @@ def test_only_a_described_scam_raises_the_alarm(played):
 def test_the_recording_has_the_tone_arc_picks(played):
     call, _, sent = played
     picked = [m["tone"] for m in sent if m["type"] == "voice_tone"]
-    assert picked == [line["tone"] for line in call["lines"] if line["spk"] == "lulu"], "record this call again"
+    assert picked == [line["tone"] for line in call["lines"] if line["spk"] == "lulu"], (
+        "record this call again"
+    )
 
 
 def test_the_outcome_says_who_called(played):
     call, agent, _ = played
-    who = {"impostor": "Not verified", "for_mom": "Not the account holder"}.get(call["id"], "Verified customer")
+    who = {"impostor": "Not verified", "for_mom": "Not the account holder"}.get(
+        call["id"], "Verified customer"
+    )
     assert outcome(agent)["who"] == who
 
 

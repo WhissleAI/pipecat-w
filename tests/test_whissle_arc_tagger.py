@@ -252,21 +252,38 @@ class TestArcTaggerProcessor(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             self._processor(redact=True, known_pii={"nickname": ["Mo"]})
 
+    async def test_a_closed_tagger_lets_no_raw_words_through(self):
+        arc = self._processor(redact=True)
+        frame = TranscriptionFrame(text="This is Maria Lopez.", user_id="u", timestamp="t")
+        await arc._tag(frame, final=True)  # never opened, as after the call has ended
+        self.assertEqual(frame.text, "[REDACTED]")
+
     async def test_names_listed_as_not_pii_stay_readable(self):
         arc = self._processor(redact=True, not_pii=["Lulu"], known_pii={"name": ["Maria Lopez"]})
-        down, _ = await run_test(arc, frames_to_send=[
-            TranscriptionFrame(text="Hi Lulu. My name is Maria Lopez.", user_id="u", timestamp="t")])
+        down, _ = await run_test(
+            arc,
+            frames_to_send=[
+                TranscriptionFrame(
+                    text="Hi Lulu. My name is Maria Lopez.", user_id="u", timestamp="t"
+                )
+            ],
+        )
         text = " ".join(f.text for f in down if isinstance(f, ArcTagsFrame))
         self.assertIn("Lulu", text)
         self.assertNotIn("Lopez", text)
 
     async def test_the_vault_numbers_final_masks_and_keeps_the_values_local(self):
         arc = self._processor(redact=True, vault=True, known_pii={"name": ["Maria Lopez"]})
-        down, _ = await run_test(arc, frames_to_send=[
-            InterimTranscriptionFrame(text="This is Maria Lopez", user_id="u", timestamp="t"),
-            TranscriptionFrame(text="This is Maria Lopez, call me at 415 555 0199.", user_id="u", timestamp="t"),
-            TranscriptionFrame(text="Yes, Maria Lopez.", user_id="u", timestamp="t"),
-        ])
+        down, _ = await run_test(
+            arc,
+            frames_to_send=[
+                InterimTranscriptionFrame(text="This is Maria Lopez", user_id="u", timestamp="t"),
+                TranscriptionFrame(
+                    text="This is Maria Lopez, call me at 415 555 0199.", user_id="u", timestamp="t"
+                ),
+                TranscriptionFrame(text="Yes, Maria Lopez.", user_id="u", timestamp="t"),
+            ],
+        )
         tags = [f for f in down if isinstance(f, ArcTagsFrame)]
         self.assertIn("[NAME]", tags[0].text)  # interim: unnumbered, nothing kept
         self.assertIn("[NAME_1]", tags[1].text)
@@ -275,7 +292,9 @@ class TestArcTaggerProcessor(unittest.IsolatedAsyncioTestCase):
         vault = arc.vault
         self.assertEqual(vault.get("[NAME_1]"), "Maria Lopez")
         self.assertEqual(vault.get("[PHONE_1]"), "415 555 0199")
-        self.assertEqual(vault.resolve("Text [PHONE_1] for [NAME_1]."), "Text 415 555 0199 for Maria Lopez.")
+        self.assertEqual(
+            vault.resolve("Text [PHONE_1] for [NAME_1]."), "Text 415 555 0199 for Maria Lopez."
+        )
         self.assertEqual(sorted(vault.tokens()), ["[NAME_1]", "[PHONE_1]"])
         for f in down:
             for value in _strings(f):
@@ -295,9 +314,21 @@ class TestArcTaggerProcessor(unittest.IsolatedAsyncioTestCase):
 
     async def test_forced_categories_mask_a_code(self):
         arc = self._processor(redact=True, mask_categories=["contact"], mask_codes=True)
-        down, _ = await run_test(arc, frames_to_send=[
-            TranscriptionFrame(text="The code you sent is 829174. Check my payment.", user_id="u", timestamp="t"),
-            TranscriptionFrame(text="My PIN is eight two nine one and I paid $4500 or 10,000 dollars.", user_id="u", timestamp="t")])
+        down, _ = await run_test(
+            arc,
+            frames_to_send=[
+                TranscriptionFrame(
+                    text="The code you sent is 829174. Check my payment.",
+                    user_id="u",
+                    timestamp="t",
+                ),
+                TranscriptionFrame(
+                    text="My PIN is eight two nine one and I paid $4500 or 10,000 dollars.",
+                    user_id="u",
+                    timestamp="t",
+                ),
+            ],
+        )
         texts = [f.text for f in down if isinstance(f, TranscriptionFrame)]
         self.assertRegex(texts[0], r"is \[(CODE|CONTACT)\]")
         self.assertRegex(texts[1], r"PIN is \[(CODE|GOV_ID)\]")
@@ -314,17 +345,24 @@ class TestArcTaggerProcessor(unittest.IsolatedAsyncioTestCase):
         arc = self._processor(redact=True)
         arc._tagger = await asyncio.to_thread(arc._open)
         try:
-            await arc._tag(TranscriptionFrame(text="Is this the bank?", user_id="u", timestamp="t"), final=True)
+            await arc._tag(
+                TranscriptionFrame(text="Is this the bank?", user_id="u", timestamp="t"), final=True
+            )
             await arc.add_context("Yes, this is your wallet assistant.")
             self.assertEqual(arc.context_words, 6)
             # caller mid-utterance: the agent's words wait for the caller's turn to close
-            await arc._tag(InterimTranscriptionFrame(text="Okay so", user_id="u", timestamp="t"), final=False)
+            await arc._tag(
+                InterimTranscriptionFrame(text="Okay so", user_id="u", timestamp="t"), final=False
+            )
             await arc.add_context("Take your time.")
             self.assertEqual(arc.context_words, 6)
             final = TranscriptionFrame(text="Okay so what now?", user_id="u", timestamp="t")
             await arc._tag(final, final=True)
             self.assertEqual(arc.context_words, 9)
-            self.assertEqual(arc._words, "Is this the bank? Yes, this is your wallet assistant. Okay so what now? Take your time.".split())
+            self.assertEqual(
+                arc._words,
+                "Is this the bank? Yes, this is your wallet assistant. Okay so what now? Take your time.".split(),
+            )
             self.assertEqual(arc._committed, len(arc._words))
         finally:
             arc._tagger.close()
@@ -335,15 +373,19 @@ class TestArcTaggerProcessor(unittest.IsolatedAsyncioTestCase):
         words = "It's 8 to 9 1 7 4. Then I paid 50 dollars.".split()
         phone = {"start": 4, "end": 7, "family": "pii", "type": REDACTION_CATEGORIES["phone"][0]}
         spans = grow_digit_masks(words, [phone], {"phone": "mask"}) + [phone]
-        self.assertEqual(tokens_text(redact_tokens(words, spans, {"phone": "mask"})),
-                         "It's [CODE]. Then I paid 50 dollars.")  # six digits: a code, not a phone
+        self.assertEqual(
+            tokens_text(redact_tokens(words, spans, {"phone": "mask"})),
+            "It's [CODE]. Then I paid 50 dollars.",
+        )  # six digits: a code, not a phone
 
     def test_a_lone_number_word_is_not_a_birth_date(self):
         from pipecat.services.whissle.arc_tagger import checked_mask
 
         dob = {"type": "safety.pii.date_of_birth", "start": 0, "end": 1}
         self.assertIsNone(checked_mask(dob, ["six"], "[DOB]"))
-        self.assertEqual(checked_mask(dob, ["six"], "[DOB]", growing=True), "[DOB]")  # may still grow
+        self.assertEqual(
+            checked_mask(dob, ["six"], "[DOB]", growing=True), "[DOB]"
+        )  # may still grow
         self.assertEqual(checked_mask(dob, ["03/05/1990"], "[DOB]"), "[DOB]")
         self.assertEqual(checked_mask({**dob, "end": 2}, ["march", "fifth"], "[DOB]"), "[DOB]")
         card = {"type": "safety.pii.card_account_number", "start": 0, "end": 3}
@@ -358,8 +400,12 @@ class TestArcTaggerProcessor(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(checked_mask(span, ["fifty"], "[X]", after="dollars"))
             self.assertIsNone(checked_mask(span, ["$50"], "[X]"))
             self.assertIsNone(checked_mask(span, ["two", "hundred", "dollars."], "[X]"))
-            self.assertEqual(checked_mask(span, ["fifty"], "[X]"), "[X]")  # no unit: could be a house number
-            self.assertEqual(checked_mask(span, ["88", "Alder", "Street"], "[X]", after="dollars"), "[X]")
+            self.assertEqual(
+                checked_mask(span, ["fifty"], "[X]"), "[X]"
+            )  # no unit: could be a house number
+            self.assertEqual(
+                checked_mask(span, ["88", "Alder", "Street"], "[X]", after="dollars"), "[X]"
+            )
             self.assertEqual(checked_mask({**span, "src": "known"}, ["$50"], "[X]"), "[X]")
 
     def test_a_mask_must_fit_its_words(self):
@@ -369,37 +415,62 @@ class TestArcTaggerProcessor(unittest.IsolatedAsyncioTestCase):
             return {"start": lo, "end": hi, "family": "pii", "type": REDACTION_CATEGORIES[kind][0]}
 
         words = "Read me the six digit code".split()
-        self.assertEqual(tokens_text(redact_tokens(words, [span("email", 3, 4)], {"email": "mask"})),
-                         "Read me the six digit code")
+        self.assertEqual(
+            tokens_text(redact_tokens(words, [span("email", 3, 4)], {"email": "mask"})),
+            "Read me the six digit code",
+        )
         words = "Write to maria at gmail dot com".split()
-        self.assertEqual(tokens_text(redact_tokens(words, [span("email", 2, 7)], {"email": "mask"})),
-                         "Write to [EMAIL]")
+        self.assertEqual(
+            tokens_text(redact_tokens(words, [span("email", 2, 7)], {"email": "mask"})),
+            "Write to [EMAIL]",
+        )
         # a number still being spoken stays masked; the same digits, finished and short, don't
         words = "Okay. It's eight two".split()
-        self.assertEqual(tokens_text(redact_tokens(words, [span("phone", 2, 4)], {"phone": "mask"})),
-                         "Okay. It's [CODE]")
+        self.assertEqual(
+            tokens_text(redact_tokens(words, [span("phone", 2, 4)], {"phone": "mask"})),
+            "Okay. It's [CODE]",
+        )
         words = "It starts with zero x seven a.".split()
-        self.assertEqual(tokens_text(redact_tokens(words, [span("phone", 3, 7)], {"phone": "mask"})),
-                         "It starts with zero x seven a.")
+        self.assertEqual(
+            tokens_text(redact_tokens(words, [span("phone", 3, 7)], {"phone": "mask"})),
+            "It starts with zero x seven a.",
+        )
         words = "Call 415 555 0199 please".split()
-        self.assertEqual(tokens_text(redact_tokens(words, [span("phone", 1, 4)], {"phone": "mask"})),
-                         "Call [PHONE] please")
+        self.assertEqual(
+            tokens_text(redact_tokens(words, [span("phone", 1, 4)], {"phone": "mask"})),
+            "Call [PHONE] please",
+        )
 
     async def test_a_phone_number_stays_a_phone_number_with_code_rules(self):
         arc = self._processor(redact=True, mask_codes=True)
-        down, _ = await run_test(arc, frames_to_send=[
-            TranscriptionFrame(text="My new number is 415 555 0199. Update it.", user_id="u", timestamp="t")])
+        down, _ = await run_test(
+            arc,
+            frames_to_send=[
+                TranscriptionFrame(
+                    text="My new number is 415 555 0199. Update it.", user_id="u", timestamp="t"
+                )
+            ],
+        )
         text = [f.text for f in down if isinstance(f, TranscriptionFrame)][0]
         self.assertEqual(text, "My new number is [PHONE]. Update it.")
 
     async def test_per_word_read_outs_follow_each_word_and_revision(self):
         arc = self._processor(redact=True, per_word=True, known_pii={"name": ["Maria Lopez"]})
-        down, _ = await run_test(arc, frames_to_send=[
-            InterimTranscriptionFrame(text="This is your", user_id="u", timestamp="t"),
-            InterimTranscriptionFrame(text="This is your bank fraud", user_id="u", timestamp="t"),
-            InterimTranscriptionFrame(text="This is your bank's fraud team Maria", user_id="u", timestamp="t"),
-            TranscriptionFrame(text="This is your bank's fraud team Maria Lopez.", user_id="u", timestamp="t"),
-        ])
+        down, _ = await run_test(
+            arc,
+            frames_to_send=[
+                InterimTranscriptionFrame(text="This is your", user_id="u", timestamp="t"),
+                InterimTranscriptionFrame(
+                    text="This is your bank fraud", user_id="u", timestamp="t"
+                ),
+                InterimTranscriptionFrame(
+                    text="This is your bank's fraud team Maria", user_id="u", timestamp="t"
+                ),
+                TranscriptionFrame(
+                    text="This is your bank's fraud team Maria Lopez.", user_id="u", timestamp="t"
+                ),
+            ],
+        )
         tags = [f for f in down if isinstance(f, ArcTagsFrame)]
         self.assertEqual([r["index"] for r in tags[0].word_readouts], [0, 1, 2])
         self.assertEqual([r["index"] for r in tags[1].word_readouts], [3, 4])
@@ -410,7 +481,9 @@ class TestArcTaggerProcessor(unittest.IsolatedAsyncioTestCase):
         for f in tags:
             for r in f.word_readouts:
                 self.assertNotIn("text", r["current"])
-                if f.final and r is f.word_readouts[-1]:  # the closing word: the utterance's read-out
+                if (
+                    f.final and r is f.word_readouts[-1]
+                ):  # the closing word: the utterance's read-out
                     self.assertIn("safety", r["utterances"][0])
                     self.assertNotIn("text", r["utterances"][0])
                 else:

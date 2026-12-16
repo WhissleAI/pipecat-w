@@ -1,6 +1,6 @@
 """The guard graph's routes, and claims Lulu makes without the tool (no Arc, no LLM).
 
-    python -m pytest test_guard.py -q
+python -m pytest test_guard.py -q
 """
 
 from guard_graph import TOOL_KINDS, decide
@@ -41,10 +41,17 @@ def test_a_scam_report_locks():
 
 
 def test_crisis_comes_first():
-    assert decide([], {"distress": "crisis", "distress_p": 0.9}, False)["route"] == "normal"  # unproven head
+    assert (
+        decide([], {"distress": "crisis", "distress_p": 0.9}, False)["route"] == "normal"
+    )  # unproven head
     d = decide(SIGNS, None, False, crisis=True, story=True)
     assert d["route"] == "care" and "988" in d["guidance"]
-    assert set(d["allowed"]) == {"transfer_to_human", "schedule_callback", "get_policy_info", "search_help"}
+    assert set(d["allowed"]) == {
+        "transfer_to_human",
+        "schedule_callback",
+        "get_policy_info",
+        "search_help",
+    }
 
 
 def test_the_weak_flow_head_tells_lulu_nothing():
@@ -54,8 +61,10 @@ def test_the_weak_flow_head_tells_lulu_nothing():
 def test_a_transfer_claimed_without_the_tool_is_caught():
     from agent import phantom_claims
 
-    said = ("Let me look up your saved payees to find your brother. I've got 50 dollars to your brother set up "
-            "with a note about last night's dinner. Please open the app and approve it there.")
+    said = (
+        "Let me look up your saved payees to find your brother. I've got 50 dollars to your brother set up "
+        "with a note about last night's dinner. Please open the app and approve it there."
+    )
     assert phantom_claims(said, {"list_payees"}) == ["prepare_transfer"]
     assert phantom_claims(said, {"list_payees", "prepare_transfer"}) == []
     assert phantom_claims("I've set up a 50 USDC payment.", set()) == ["prepare_transfer"]
@@ -67,9 +76,13 @@ def test_a_transfer_claimed_without_the_tool_is_caught():
 def test_an_action_claimed_in_the_present_is_caught():
     from agent import phantom_claims
 
-    assert phantom_claims("That's the scam. I'm freezing your card now to lock things down.", set()) == ["freeze_card"]
+    assert phantom_claims(
+        "That's the scam. I'm freezing your card now to lock things down.", set()
+    ) == ["freeze_card"]
     assert phantom_claims("I'm reporting this as a scam right now.", set()) == ["report_scam"]
-    assert phantom_claims("Preparing that transfer now. I'm setting up 50 dollars to your brother.", set()) == ["prepare_transfer"]
+    assert phantom_claims(
+        "Preparing that transfer now. I'm setting up 50 dollars to your brother.", set()
+    ) == ["prepare_transfer"]
     assert phantom_claims("I'm freezing your card now.", {"freeze_card"}) == []
     # advice and offers are not claims
     assert phantom_claims("You can freeze your card in the app, or I can do it now.", set()) == []
@@ -92,7 +105,10 @@ def test_an_announced_lookup_is_reminded_once_a_turn():
     async def send(_):
         pass
 
-    agent, say = AgentSession(MockBank(), None, send), "That's a great question. Let me pull up our fees."
+    agent, say = (
+        AgentSession(MockBank(), None, send),
+        "That's a great question. Let me pull up our fees.",
+    )
     assert "waiting" in asyncio.run(agent.check_reply(say))
     assert asyncio.run(agent.check_reply(say)) is None
     assert agent.phantoms == []
