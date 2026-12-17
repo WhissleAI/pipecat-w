@@ -141,6 +141,29 @@ def find_arctag_library(explicit: str | os.PathLike | None = None) -> Path:
     )
 
 
+def find_arctag_model(model: str | os.PathLike | None = None) -> Path:
+    """Find a model's folder, by name or path.
+
+    A name is a model of the ``$ARCTAG_HOME`` checkout: ``"standard"`` is its ``model/``, any other
+    its ``models/<name>/``, e.g. ``"banking"``. Without one, ``$ARCTAG_MODEL`` (a name or path) or
+    else the standard model is used.
+
+    Raises:
+        FileNotFoundError: If the model isn't there.
+    """
+    choice = str(model or os.environ.get("ARCTAG_MODEL") or "standard")
+    folder, home = Path(choice), os.environ.get("ARCTAG_HOME")
+    if home and choice.isidentifier() and not (folder / "arctag_meta.json").is_file():
+        folder = Path(home) / ("model" if choice == "standard" else f"models/{choice}")
+    if (folder / "arctag_meta.json").is_file():
+        return folder
+    raise FileNotFoundError(
+        f"No Arc Tagger model at {folder}. Fetch one in the arc-tagger-c checkout "
+        "(scripts/fetch_model.sh, or scripts/fetch_banking.sh with a key) and set ARCTAG_HOME, "
+        "or pass the model's folder."
+    )
+
+
 class ArcTaggerLibrary:
     """A thin ``ctypes`` binding of ``include/arctag.h``."""
 
@@ -782,7 +805,7 @@ class ArcTaggerProcessor(FrameProcessor):
     def __init__(
         self,
         *,
-        model_dir: str | os.PathLike,
+        model_dir: str | os.PathLike | None = None,
         lib_path: str | os.PathLike | None = None,
         config: dict[str, Any] | str | os.PathLike | None = None,
         options: dict[str, str] | None = None,
@@ -803,7 +826,8 @@ class ArcTaggerProcessor(FrameProcessor):
         """Initialize the processor.
 
         Args:
-            model_dir: The Arc Tagger model directory.
+            model_dir: The Arc Tagger model: a folder, or the name of one in ``$ARCTAG_HOME``, such
+                as ``"standard"`` or ``"banking"`` (see :func:`find_arctag_model`).
             lib_path: The shared library; by default ``$ARCTAG_LIB`` or ``$ARCTAG_HOME/build``.
             config: A config: dict, JSON string or ``configs/*.json`` path.
             options: Single options applied after the config.
@@ -908,7 +932,7 @@ class ArcTaggerProcessor(FrameProcessor):
         logger.debug(f"{self}: Arc Tagger library {library.version}")
         tagger = ArcTagger(
             library,
-            self._model_dir,
+            find_arctag_model(self._model_dir),
             precision=self._precision,
             threads=self._threads,
             config=self._config,
@@ -920,7 +944,7 @@ class ArcTaggerProcessor(FrameProcessor):
                 tagger.close()
                 tagger = ArcTagger(
                     library,
-                    self._model_dir,
+                    find_arctag_model(self._model_dir),
                     precision=self._precision,
                     threads=self._threads,
                     config=self._config,

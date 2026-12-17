@@ -43,7 +43,7 @@ async def run_call(call: dict, home: Path) -> list[dict]:
     from agent import AgentSession, MockBank
     from bank.session import BankSession
     from server import ARC_ON_CALL, CUSTOMER, PageSink
-    from turn_guard import TurnGuard
+    from turn_guard import TurnGuard, demo_model
 
     from pipecat.frames.frames import TranscriptionFrame
     from pipecat.pipeline.pipeline import Pipeline
@@ -54,7 +54,7 @@ async def run_call(call: dict, home: Path) -> list[dict]:
     async def send(_m):
         pass
 
-    arc = ArcTaggerProcessor(model_dir=home / "model", **ARC_ON_CALL)
+    arc = ArcTaggerProcessor(model_dir=demo_model(home), **ARC_ON_CALL)
     agent = AgentSession(MockBank(), arc.vault, send)
     bank = agent.bank_session = BankSession(send, "talk", vault=arc.vault)
     bank.attach(arc)

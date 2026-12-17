@@ -30,7 +30,7 @@ from guard_graph import TOOL_KINDS
 from live import RATE, AgentWords, _llm, speech_to_text
 from loguru import logger
 from outcome import outcome
-from turn_guard import TurnGuard
+from turn_guard import TurnGuard, demo_model
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
@@ -478,9 +478,9 @@ def local_arc(home: Path):
         find_arctag_library,
     )
 
-    arc = ArcTaggerProcessor(model_dir=home / "model", **ARC_ON_CALL)
+    arc = ArcTaggerProcessor(model_dir=demo_model(home), **ARC_ON_CALL)
     reader = ArcTagger(
-        ArcTaggerLibrary(find_arctag_library(None)), home / "model", options={"domain": "talk"}
+        ArcTaggerLibrary(find_arctag_library(None)), demo_model(home), options={"domain": "talk"}
     )
     known = {c: [t.lower().split() for t in terms] for c, terms in CUSTOMER.items()}
     return arc, reader, known, lambda send, bank: PageSink(send, bank)

@@ -14,8 +14,10 @@ ARCTAG_MODEL_DIR. Without them they are skipped.
 import asyncio
 import dataclasses
 import os
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from pipecat.frames.frames import (
     InterimTranscriptionFrame,
@@ -27,6 +29,7 @@ from pipecat.services.whissle.arc_tagger import (
     ArcTaggerProcessor,
     ArcTagsFrame,
     find_arctag_library,
+    find_arctag_model,
     redact_tokens,
     tokens_text,
     utterance_perception,
@@ -49,6 +52,24 @@ def _available() -> bool:
         return False
     model = _model_dir()
     return bool(model and (model / "arctag_meta.json").is_file())
+
+
+class TestFindModel(unittest.TestCase):
+    def test_a_model_is_chosen_by_name_path_or_environment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            for d in ("model", "models/banking", "elsewhere"):
+                (home / d).mkdir(parents=True)
+                (home / d / "arctag_meta.json").write_text("{}")
+            with mock.patch.dict(os.environ, {"ARCTAG_HOME": tmp}, clear=True):
+                self.assertEqual(find_arctag_model(), home / "model")
+                self.assertEqual(find_arctag_model("standard"), home / "model")
+                self.assertEqual(find_arctag_model("banking"), home / "models/banking")
+                self.assertEqual(find_arctag_model(home / "elsewhere"), home / "elsewhere")
+                with self.assertRaisesRegex(FileNotFoundError, "fetch_banking.sh"):
+                    find_arctag_model("other")
+                os.environ["ARCTAG_MODEL"] = "banking"
+                self.assertEqual(find_arctag_model(), home / "models/banking")
 
 
 class TestUtterancePerception(unittest.TestCase):

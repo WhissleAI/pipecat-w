@@ -42,6 +42,7 @@ from fastapi.staticfiles import StaticFiles
 from live import llm_provider
 from loguru import logger
 from outcome import outcome
+from turn_guard import demo_model
 
 from pipecat.frames.frames import Frame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
@@ -148,6 +149,11 @@ def build_app(args) -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     asr_key = os.environ.get("SPEECHMATICS_API_KEY")
+    meta = json.loads((Path(args.model) / "arctag_meta.json").read_text())
+    arc_model = {
+        "version": meta.get("version"),
+        "scores": "safety.scam_call" in meta.get("state_groups", []),
+    }
     library = ArcTaggerLibrary(find_arctag_library(args.lib))
     known = {c: [[w.lower() for w in t.split()] for t in terms] for c, terms in CUSTOMER.items()}
 
@@ -217,7 +223,15 @@ def build_app(args) -> FastAPI:
 
         session["joined"] = joined
         ready = bool(asr_key and llm_provider())
-        await send({"type": "hello", "sid": sid, "live": ready, "needs_id": sorted(VERIFIED_ONLY)})
+        await send(
+            {
+                "type": "hello",
+                "sid": sid,
+                "live": ready,
+                "needs_id": sorted(VERIFIED_ONLY),
+                "model": arc_model,
+            }
+        )
 
         async def stop_call():
             call, state["call"] = state["call"], None
@@ -338,7 +352,10 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--port", type=int, default=7860)
     p.add_argument("--host", default="127.0.0.1")
-    p.add_argument("--model", default=str(ARCTAG_HOME / "model"))
+    p.add_argument(
+        "--model",
+        help="Arc's model: banking, standard or a folder (default: $ARCTAG_MODEL, else banking if fetched)",
+    )
     p.add_argument(
         "--lib", default=None, help="libarctag path (default: $ARCTAG_LIB or $ARCTAG_HOME/build)"
     )
@@ -348,6 +365,7 @@ def main():
         help="debug logs: these include the STT service's raw transcripts, unredacted",
     )
     args = p.parse_args()
+    args.model = str(demo_model(ARCTAG_HOME, args.model))
     # Debug logs carry the raw words (the STT service logs every transcript), so they
     # stay off unless asked for: the log would otherwise keep what Arc redacts.
     logger.remove()
@@ -357,7 +375,7 @@ def main():
     if not args.lib:
         os.environ.setdefault("ARCTAG_HOME", str(ARCTAG_HOME))
     logger.info(
-        f"Arc Tagger from {ARCTAG_HOME}; Speechmatics ASR {'on' if os.environ.get('SPEECHMATICS_API_KEY') else 'off'}"
+        f"Arc Tagger {model_version(args.model)['version']} from {args.model}; Speechmatics ASR {'on' if os.environ.get('SPEECHMATICS_API_KEY') else 'off'}"
     )
     uvicorn.run(build_app(args), host=args.host, port=args.port, log_level="warning")
 

@@ -33,7 +33,7 @@ from bank.reply_check import ReplyCheck, agent_facts, correction  # noqa: E402
 from bank.session import BankSession  # noqa: E402
 from loguru import logger  # noqa: E402
 from server import ARC_ON_CALL, ARCTAG_HOME, CUSTOMER, PageSink  # noqa: E402
-from turn_guard import TurnGuard  # noqa: E402
+from turn_guard import TurnGuard, demo_model  # noqa: E402
 
 from pipecat.expressive.perception import format_perception  # noqa: E402
 from pipecat.frames.frames import (  # noqa: E402
@@ -327,13 +327,13 @@ async def run_story(story: Story) -> dict:
     async def send(msg):
         events.append(msg)
 
-    arc = ArcTaggerProcessor(model_dir=ARCTAG_HOME / "model", **ARC_ON_CALL)
+    arc = ArcTaggerProcessor(model_dir=demo_model(ARCTAG_HOME), **ARC_ON_CALL)
     agent = AgentSession(MockBank(), arc.vault, send)
     bank = agent.bank_session = BankSession(send, "talk", vault=arc.vault)  # as on a live call
     bank.attach(arc)
     reader = ArcTagger(
         ArcTaggerLibrary(find_arctag_library(None)),
-        ARCTAG_HOME / "model",
+        demo_model(ARCTAG_HOME),
         options={"domain": "talk"},
     )
     known = {c: [t.lower().split() for t in terms] for c, terms in CUSTOMER.items()}

@@ -268,8 +268,8 @@ It replaces a separate add-on model. On the same 200 calls:
 | The separate add-on (before) | 8 of 100 | 17 of 100 |
 | Arc Tagger's own score | 50 of 100 | 7 of 100 |
 
-Short calls are the weak spot: 17 of 50 scams caught under 80 words. The 0.7 model is a preview and not
-published yet.
+Short calls are the weak spot: 17 of 50 scams caught under 80 words. The score comes with Arc's banking
+model, a preview; see [Choose Arc's model](#choose-arcs-model).
 
 ## Why the answer was no: the decision record
 
@@ -299,7 +299,7 @@ The card at the end of a call shows the same under "Why each answer was given".
 
 ## Run
 
-Build `arc-tagger-c` (it has its own README), then from the repo root:
+Build `arc-tagger-c` and fetch a model (it has its own README), then from the repo root:
 
 ```bash
 uv sync --extra speechmatics --extra qwen
@@ -308,11 +308,23 @@ cd examples/whissle/fintech-scam-guard
 ARCTAG_HOME=/path/to/arc-tagger-c python server.py     # http://localhost:7860
 ```
 
+### Choose Arc's model
+
+| Model | Fetch it, in the `arc-tagger-c` checkout | Run it |
+|---|---|---|
+| **banking** (preview) | `ARCTAG_KEY=... ./scripts/fetch_banking.sh`, with a key from Whissle | `python server.py --model banking` |
+| **standard** | `./scripts/fetch_model.sh`, with a Hugging Face token | `python server.py --model standard` |
+
+Without `--model`, the demo takes the banking model when it's there. The standard model masks and tags the
+same way but has no scam score, so the rules decide alone. In your own pipeline, pass the name to the service:
+`ArcTaggerProcessor(model_dir="banking", ...)`.
+
 Keys go in the environment or in a `.env` file next to `server.py` (gitignored):
 
 | Variable               | Use                                                                    |
 | ---------------------- | ---------------------------------------------------------------------- |
 | `ARCTAG_HOME`          | The arc-tagger-c checkout (model in `model/`, library in `build/`)     |
+| `ARCTAG_MODEL`         | Arc's model: `banking`, `standard` or a folder                         |
 | `ARCTAG_LIB`           | Optional: the `libarctag` shared library, if it isn't in `build/`      |
 | `SPEECHMATICS_API_KEY` | Speech recognition, for sample and live calls |
 | `DEEPGRAM_API_KEY`     | Lulu's voice (Deepgram Flux), live and in `make_call_audio.py` |

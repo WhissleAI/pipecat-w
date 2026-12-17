@@ -326,7 +326,7 @@ const MASK_NAMES = {NAME: "Name", CARD: "Card", CODE: "Code", PHONE: "Phone", EM
 const TONES = {clear: "slow and clear", gentle: "gentle voice"};
 const VIRTUAL_MIC = /blackhole|loopback|soundflower|teams audio|zoom ?audio|vb-?cable|virtual|aggregate|multi-output/i;
 
-let view = "watch", CALLS = [], BANK = [], ws = null, sid = null, liveOk = false, stale = null, needsId = [];
+let view = "watch", CALLS = [], BANK = [], ws = null, sid = null, liveOk = false, stale = null, needsId = [], arcModel = {};
 let demo = null, live = null;  // the sample call playing, or the microphone call
 let openEl = null, openSeg = null, luluEl = null, luluWords = [], tone = null, masks = [];
 let id = {level: "none", factors: [], mismatches: 0}, guard = {route: "normal", signs: [], off: []}, account = {}, heard = false, pending = null;
@@ -400,7 +400,7 @@ function handle(m) {
   if (stale) { if (!ACK[stale].includes(m.type)) return; stale = null; }
   if (BANK_MSGS.has(m.type)) { bankReady.then(() => onBank(m)); return; }
   switch (m.type) {
-    case "hello": sid = m.sid; liveOk = m.live; needsId = m.needs_id; paintStatus(); renderBankCards(); renderCards(); break;
+    case "hello": sid = m.sid; liveOk = m.live; needsId = m.needs_id; arcModel = m.model || {}; paintStatus(); renderBankCards(); renderCards(); break;
     case "call_started": t0 = performance.now(); tick(); heard = true; paintStatus(); status(demo ? "On the line" : "Lulu is saying hello"); break;
     case "call_ended": if (live) stopLive(false); break;
     case "call_waiting": status("Waiting for a free line…"); break;
@@ -593,7 +593,7 @@ function reset() {
   account = {balance: 40250, card_status: "active", locked: false}; openEl = luluEl = null; pending = null;
   $("tText").innerHTML = ""; $("approve").hidden = true; $("tTimer").textContent = "0:00"; warn(""); cancelAnimationFrame(rafId);
   $("feed").innerHTML = `<li class="none">Nothing yet.</li>`; $("cloud").className = "cloud empty"; $("cloud").textContent = "Nothing yet.";
-  $("speed").textContent = "Measured during the call."; $("learned").textContent = "Waiting for the first word.";
+  $("speed").textContent = "Measured during the call."; $("learned").textContent = arcModel.scores === false ? "This Arc model has no scam score. Rules decide alone." : "Waiting for the first word.";
   paintMasks(); paintStatus(); resetBank();
 }
 function openCall(who, face) { $("pick").hidden = true; $("call").hidden = false; $("tWho").textContent = who; $("face").textContent = face; }

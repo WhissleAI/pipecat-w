@@ -13,8 +13,10 @@ One model does it all: the score is a tag of the same Arc Tagger that masks the 
 is no score, and the rules go by what the caller described. Everything read here is redacted.
 """
 
+import os
 import time
 from collections import deque
+from pathlib import Path
 
 from agent import AgentSession
 from bank.assist import RX
@@ -24,7 +26,11 @@ from voice import HARD_NEWS
 
 from pipecat.frames.frames import Frame, LLMSetToolsFrame, TranscriptionFrame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
-from pipecat.services.whissle.arc_tagger import ArcTaggerProcessor, ArcTagsFrame
+from pipecat.services.whissle.arc_tagger import (
+    ArcTaggerProcessor,
+    ArcTagsFrame,
+    find_arctag_model,
+)
 
 SCORE, CUE = "safety.scam_call", "safety.scam_cue"
 
@@ -43,6 +49,15 @@ def scam_score(readout: dict) -> dict | None:
         "cues": [c["tag"].rsplit(".", 1)[-1] for c in state.get(CUE) or [] if c["on"]],
         "word": readout["index"],
     }
+
+
+def demo_model(home: Path, choice: str | None = None) -> Path:
+    """Arc's model for this demo: the one asked for (or ``$ARCTAG_MODEL``), else the banking model
+    when the checkout has it, else the standard one, which has no scam score."""
+    os.environ.setdefault("ARCTAG_HOME", str(home))
+    if not (choice or os.environ.get("ARCTAG_MODEL")):
+        choice = "banking" if (home / "models/banking/arctag_meta.json").is_file() else "standard"
+    return find_arctag_model(choice)
 
 
 class TurnGuard(FrameProcessor):
