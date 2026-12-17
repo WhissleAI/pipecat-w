@@ -24,15 +24,53 @@ def test_a_described_scam_takes_money_and_account_tools_away():
     assert not MONEY & set(d["allowed"]) and "freeze_card" in d["allowed"]
 
 
-def test_two_signs_or_the_learned_model_make_it_likely():
-    assert decide(SIGNS, None, False, story=True)["route"] == "protect"
-    d = decide(SIGNS[:1], {"scam": 0.91, "scam_on": True}, False, story=True)
-    assert d["route"] == "protect" and "Arc’s learned model judges this call a scam" in d["reasons"]
+ARC = {"scam": 0.91, "threshold": 0.8, "on": True, "cues": ["secrecy", "safe_account"]}
 
 
-def test_the_learned_model_never_acts_alone():
-    assert decide([], {"scam": 0.99, "scam_on": True}, False)["route"] == "normal"
-    assert decide([], {"flow": "coached_victim", "flow_p": 0.9}, False)["route"] == "normal"
+def test_two_signs_or_a_sign_and_arc_make_it_likely():
+    d = decide(SIGNS, None, False, story=True)
+    assert (d["route"], d["rule"]) == ("protect", "described_two_signs")
+    d = decide(SIGNS[:1], ARC, False, story=True)
+    assert (d["route"], d["rule"]) == ("protect", "described_and_arc")
+    assert d["reasons"] == ["told to keep it secret", "told to move money to keep it safe"]
+
+
+def test_arc_alone_turns_payments_off_but_does_not_name_a_scam():
+    d = decide([], ARC, False)
+    assert (d["route"], d["rule"]) == ("restrict", "arc_score")
+    assert not MONEY & set(d["allowed"])
+    assert decide([], {**ARC, "cues": []}, False)["reasons"] == ["Arc hears a scam in this call"]
+
+
+def test_a_score_under_the_threshold_changes_nothing():
+    d = decide([], {**ARC, "scam": 0.79, "on": False}, False)
+    assert (d["route"], d["rule"], d["reasons"]) == ("normal", "no_signs", [])
+
+
+def test_a_low_score_quiets_one_described_sign_but_not_two():
+    calm = {**ARC, "scam": 0.1, "on": False, "cues": []}
+    d = decide(SIGNS[:1], calm, False, story=True)
+    assert (d["route"], d["rule"]) == ("normal", "described_but_low_score")
+    assert SIGNS[0] in d["reasons"] and d["guidance"] == ""  # on the record, not in Lulu's ear
+    d = decide(SIGNS, calm, False, story=True)
+    assert (d["route"], d["rule"]) == ("restrict", "described_two_signs")
+
+
+def test_the_score_is_read_from_arcs_own_tags():
+    from turn_guard import scam_score
+
+    tag = {"tag": "safety.scam_call.customer", "p": 0.91234, "thr": 0.8, "on": True}
+    cues = [
+        {"tag": "safety.scam_cue.secrecy", "p": 0.9, "thr": 0.5, "on": True},
+        {"tag": "safety.scam_cue.threat", "p": 0.1, "thr": 0.5, "on": False},
+    ]
+    state = {"safety.scam_call": [tag], "safety.scam_cue": cues}
+    want = {"scam": 0.912, "threshold": 0.8, "on": True, "cues": ["secrecy"], "word": 7}
+    assert scam_score({"index": 7, "current": {"state": state}}) == want
+    assert (
+        scam_score({"index": 7, "utterances": [{"state": state}]}) == want
+    )  # the turn's last word
+    assert scam_score({"index": 7, "current": {"state": {}}}) is None  # an older Arc Tagger
 
 
 def test_a_scam_report_locks():
@@ -41,9 +79,6 @@ def test_a_scam_report_locks():
 
 
 def test_crisis_comes_first():
-    assert (
-        decide([], {"distress": "crisis", "distress_p": 0.9}, False)["route"] == "normal"
-    )  # unproven head
     d = decide(SIGNS, None, False, crisis=True, story=True)
     assert d["route"] == "care" and "988" in d["guidance"]
     assert set(d["allowed"]) == {
@@ -52,10 +87,6 @@ def test_crisis_comes_first():
         "get_policy_info",
         "search_help",
     }
-
-
-def test_the_weak_flow_head_tells_lulu_nothing():
-    assert decide([], {"flow": "lost_card", "flow_p": 0.9}, False)["guidance"] == ""
 
 
 def test_a_transfer_claimed_without_the_tool_is_caught():

@@ -24,7 +24,7 @@ from bank.reply_check import ReplyCheck, agent_facts, correction
 from fastapi import WebSocket
 from loguru import logger
 from outcome import outcome
-from turn_guard import TurnGuard, load_arc_guard
+from turn_guard import TurnGuard
 from voice import choose, has_tones, lulu_voice
 
 from pipecat.frames.frames import (
@@ -323,9 +323,7 @@ async def run_live_call(
         tts = lulu_voice(agent, session, RATE)
         context = LLMContext(tools=agent.tools())
         user_aggregator, assistant_aggregator = LLMContextAggregatorPair(context)
-        guard = TurnGuard(
-            agent, arc, send, adapter=load_arc_guard(), bank=getattr(sink, "bank", None)
-        )
+        guard = TurnGuard(agent, arc, send, bank=getattr(sink, "bank", None))
 
         async def correct(fix: str):
             await worker.queue_frame(

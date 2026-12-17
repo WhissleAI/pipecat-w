@@ -1,23 +1,20 @@
-"""TurnGuard: the guard graph and the Arc Guard adapters, in the pipeline.
+"""TurnGuard: the guard graph, fed by Arc Tagger, in the pipeline.
 
 Sits after the redacting Arc Tagger and before the user aggregator:
 
-- on every word (``ArcTagsFrame.word_readouts``, and Lulu's words via Arc's
-  ``on_context``) it steps the Arc Guard adapters, when loaded, and sends their running
-  outputs to the page; interim words that the STT revises are re-run from the state
-  saved at the last good word;
-- on every final caller turn it runs the guard graph (``guard_graph.decide``), shows
-  the LLM only the tools the decision allows (``LLMSetToolsFrame``), puts the guidance
-  in front of the caller's words, and tells the page why.
+- on every word (``ArcTagsFrame.word_readouts``, and Lulu's words via Arc's ``on_context``) it
+  reads Arc's running scam score for the call, and the cues behind it, and sends them to the page;
+- on every final caller turn it runs the guard graph (``guard_graph.decide``), shows the LLM only
+  the tools the decision allows (``LLMSetToolsFrame``), puts the guidance in front of the caller's
+  words, saves why (``decision_log.py``) and tells the page.
 
-Everything it reads is redacted: Arc's scores, tags and masked tokens.
+One model does it all: the score is a tag of the same Arc Tagger that masks the words
+(``safety.scam_call`` and ``safety.scam_cue``, from Arc Tagger 0.7). With an older model there
+is no score, and the rules go by what the caller described. Everything read here is redacted.
 """
 
-import os
-import sys
 import time
-from pathlib import Path
-from typing import Any
+from collections import deque
 
 from agent import AgentSession
 from bank.assist import RX
@@ -29,151 +26,73 @@ from pipecat.frames.frames import Frame, LLMSetToolsFrame, TranscriptionFrame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.services.whissle.arc_tagger import ArcTaggerProcessor, ArcTagsFrame
 
-#: shadow: the adapters run and are shown, and the log records what the guard
-#: would have done with them, but only the caller's story decides. enforce: the adapters decide
-#: too (default), and only when the artifact says it was released after evaluation.
-MODE = os.environ.get("ARC_GUARD_MODE", "enforce")
+SCORE, CUE = "safety.scam_call", "safety.scam_cue"
 
 
-def _rounded(out: dict | None) -> dict | None:
-    """The adapter's output for the page and the graph: labels and 2-decimal scores only."""
-    if not out:
-        return out
-    return {k: round(v, 2) if isinstance(v, float) else v for k, v in out.items()}
-
-
-class AdapterStepper:
-    """Steps an Arc Guard adapter over Arc's per-word read-outs, the same way on every call.
-
-    A revised interim is re-run from the saved state after the word before it, so the
-    adapter's running memory always matches the words Arc now holds.
-    """
-
-    def __init__(self, adapter):
-        self.adapter = adapter
-        self.out: dict | None = None
-        self._snapshots: dict[int, object] = {}
-
-    def step(self, readouts: list[dict], speaker: str, final: bool) -> list[dict]:
-        first = readouts[0]["index"]
-        prev = self._snapshots.get(first - 1)
-        if first == 0:
-            self.adapter.reset()
-        elif prev is not None:
-            self.adapter.restore(prev)
-        for k in [i for i in self._snapshots if i >= first or i < first - 400]:
-            del self._snapshots[k]  # revised words, and states too old to roll back to
-        steps = []
-        for j, r in enumerate(readouts):
-            end = final and j == len(readouts) - 1
-            out = self.adapter.step(r.get("word", ""), r, r["index"], speaker, end)  # masked word
-            self._snapshots[r["index"]] = self.adapter.snapshot()
-            steps.append(
-                {
-                    "word": r.get("word", ""),
-                    "scam": round(float(out.get("scam") or 0), 2),
-                    "scam_on": bool(out.get("scam_on")),
-                }
-            )
-            keep = (
-                out
-                if (out.get("flow") or out.get("distress"))
-                else {"scam": out.get("scam"), "scam_on": out.get("scam_on")}
-            )
-            self.out = {**(self.out or {}), **keep}
-        return steps
-
-
-def adapter_released(guard) -> bool:
-    meta = getattr(guard, "meta", None) or {}
-    return bool(meta.get("released"))
-
-
-def load_arc_guard():
-    """The learned scam model, or None (the graph then goes by the caller's story alone).
-
-    It is Arc Tagger's ``variants/bank-calls``, and needs onnxruntime.
-    """
-    home = Path(os.environ.get("ARCTAG_HOME", Path(__file__).parent / "arc-tagger-c"))
-    variant = home / "variants" / "bank-calls"
-    if not (variant / "model").exists():
+def scam_score(readout: dict) -> dict | None:
+    """Arc's scam score after one word: the score, its threshold, and the cues it is sure of."""
+    ended = readout.get("utterances") or [{}]
+    state = (readout.get("current") or ended[-1]).get("state") or {}
+    tag = next(iter(state.get(SCORE) or []), None)
+    if not tag:
         return None
-    if str(variant) not in sys.path:
-        sys.path.insert(0, str(variant))
-    try:
-        from arctag_bank_calls import BankCalls
-
-        guard = BankCalls()
-        logger.info("Learned scam model loaded")
-        return guard
-    except Exception as e:  # a broken model must not take the call down
-        logger.warning(f"Learned scam model not loaded: {e}")
-        return None
+    return {
+        "scam": round(float(tag["p"]), 3),
+        "threshold": round(float(tag["thr"]), 3),
+        "on": bool(tag["on"]),
+        "cues": [c["tag"].rsplit(".", 1)[-1] for c in state.get(CUE) or [] if c["on"]],
+        "word": readout["index"],
+    }
 
 
 class TurnGuard(FrameProcessor):
-    def __init__(
-        self,
-        agent: AgentSession,
-        arc: ArcTaggerProcessor,
-        send,
-        adapter=None,
-        mode: str | None = None,
-        bank=None,
-        **kwargs,
-    ):
+    def __init__(self, agent: AgentSession, arc: ArcTaggerProcessor, send, bank=None, **kwargs):
         super().__init__(**kwargs)
         self._agent = agent
         self._bank = (
             bank  # the call's BankSession: hears the route, gives Lulu value-free bank state
         )
         self._send = send
-        self._adapter = adapter  # the learned scam model, or None
-        mode = mode or MODE
-        self.enforce = bool(adapter) and mode == "enforce" and adapter_released(adapter)
-        if adapter and mode == "enforce" and not self.enforce:
-            logger.warning(
-                "Arc Guard adapters: enforce asked, but the artifact is not marked released: shadow only"
-            )
-        self._stepper = AdapterStepper(adapter) if adapter else None
-        self._last_out: dict | None = None
+        self.score: dict | None = None  # Arc's latest
+        self._recent: deque[dict] = deque(maxlen=2)  # its score at the caller's last two turns
         self._allowed: list[str] | None = None
         self.decisions: list[dict] = []
         self._agent.guard = None
 
         @arc.event_handler("on_context")
         async def _on_context(_arc, speaker, readouts):
-            await self._step_words(readouts, speaker, final=True)
+            await self._read(readouts, speaker)
 
-    # ---------- adapters, every word
-    async def _step_words(self, readouts: list[dict], speaker: str | None, final: bool):
-        if not self._adapter or not readouts:
+    # ---------- every word
+    async def _read(self, readouts: list[dict], speaker: str | None):
+        scores = [s for s in map(scam_score, readouts) if s]
+        if not scores:
             return
-        steps = self._stepper.step(readouts, "agent" if speaker == "agent" else "caller", final)
-        self._last_out = self._stepper.out
+        self.score = scores[-1]
         if speaker != "agent":
-            await self._send(
-                {"type": "adapter", "steps": steps[-12:], "out": _rounded(self._last_out)}
-            )
+            await self._send({"type": "scam_score", **self.score})
+
+    def _held(self) -> dict | None:
+        """The higher of this turn's score and the last one's. A caller giving their name and card in
+        the middle of a scam dips the score for that one turn, just before a payment; a false alarm
+        clears a turn later. (What the caller described never expires: ``bank/assist.py``.)"""
+        return max(self._recent, key=lambda s: s["scam"], default=None)
 
     # ---------- the graph, every caller turn
     async def _decide(self, frame: TranscriptionFrame) -> TranscriptionFrame:
         agent = self._agent
         agent.new_turn()
+        if self.score:
+            self._recent.append(self.score)
         locked = agent.bank.transfers_locked_until > time.time()
         told = self._bank.assist if self._bank else None
         signs, story = (told.scam_signs, told.scam_story) if told else ([], False)
         crisis = bool(RX["crisis"].search(frame.text or ""))
-        agent.scam_story = story
         agent.hard_news = agent.hard_news or bool(HARD_NEWS.search(frame.text or ""))
-        decision = decide(signs, self._last_out if self.enforce else None, locked, crisis, story)
-        shadow = (
-            decide(signs, self._last_out, locked, crisis, story)["route"]
-            if self._last_out and not self.enforce
-            else None
-        )
-        decision["shadow_route"] = shadow
+        decision = decide(signs, self._held(), locked, crisis, story)
+        decision["arc"], decision["story"] = self._held(), story
         agent.guard = decision
+        agent.scam_story = decision["route"] in ("restrict", "protect")  # for Lulu's tone of voice
         self.decisions.append(decision)
         if decision["allowed"] != self._allowed:
             self._allowed = decision["allowed"]
@@ -191,24 +110,20 @@ class TurnGuard(FrameProcessor):
         if note:
             frame.text = f"(Bank: {note}) {frame.text}"
         off = sorted(set(agent.tool_names()) - set(decision["allowed"]))
+        agent.record_turn(decision, off, len(self.decisions))
         logger.info(
-            f"guard: {decision['route']} ({decision['level']}), {len(off)} tools off"
-            + (f"; adapters (shadow) would: {shadow}" if shadow else "")
+            f"guard: {decision['route']} ({decision['level']}, {decision['rule']}), {len(off)} tools off"
         )
         await self._send(
             {
                 "type": "guard",
                 "route": decision["route"],
                 "level": decision["level"],
+                "rule": decision["rule"],
                 "reasons": decision["reasons"],
                 "signs": list(signs),
                 "off": off,
-                "flow": decision["flow"],
-                "adapter": _rounded(self._last_out),
-                "shadow_route": shadow,
-                "adapter_mode": "enforce"
-                if self.enforce
-                else ("shadow" if self._adapter else "off"),
+                "arc": decision["arc"],
             }
         )
         return frame
@@ -217,7 +132,7 @@ class TurnGuard(FrameProcessor):
         await super().process_frame(frame, direction)
         if direction == FrameDirection.DOWNSTREAM:
             if isinstance(frame, ArcTagsFrame):
-                await self._step_words(frame.word_readouts, frame.speaker, frame.final)
+                await self._read(frame.word_readouts, frame.speaker)
             elif isinstance(frame, TranscriptionFrame):
                 frame = await self._decide(frame)
         await self.push_frame(frame, direction)

@@ -367,6 +367,23 @@ class TestArcTaggerProcessor(unittest.IsolatedAsyncioTestCase):
         finally:
             arc._tagger.close()
 
+    async def test_a_one_person_line_is_labelled_for_arc(self):
+        # with the agent's words as context, Arc has to know which side is the caller
+        arc = self._processor(speaker="caller")
+        down, _ = await run_test(
+            arc,
+            frames_to_send=[
+                TranscriptionFrame(
+                    text="I need some help.",
+                    user_id="u",
+                    timestamp="t",
+                    speaker=TranscriptionSpeaker(number=1, label="S1"),
+                )
+            ],
+        )
+        tags = [f for f in down if isinstance(f, ArcTagsFrame)]
+        self.assertEqual([f.speaker for f in tags], ["caller"])
+
     def test_digits_beside_a_mask_join_it(self):
         from pipecat.services.whissle.arc_tagger import REDACTION_CATEGORIES, grow_digit_masks
 

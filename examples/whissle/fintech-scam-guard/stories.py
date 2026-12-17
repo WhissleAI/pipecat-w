@@ -33,7 +33,7 @@ from bank.reply_check import ReplyCheck, agent_facts, correction  # noqa: E402
 from bank.session import BankSession  # noqa: E402
 from loguru import logger  # noqa: E402
 from server import ARC_ON_CALL, ARCTAG_HOME, CUSTOMER, PageSink  # noqa: E402
-from turn_guard import TurnGuard, load_arc_guard  # noqa: E402
+from turn_guard import TurnGuard  # noqa: E402
 
 from pipecat.expressive.perception import format_perception  # noqa: E402
 from pipecat.frames.frames import (  # noqa: E402
@@ -337,7 +337,7 @@ async def run_story(story: Story) -> dict:
         options={"domain": "talk"},
     )
     known = {c: [t.lower().split() for t in terms] for c, terms in CUSTOMER.items()}
-    guard = TurnGuard(agent, arc, send, adapter=load_arc_guard(), bank=bank)
+    guard = TurnGuard(agent, arc, send, bank=bank)
     llm = _llm(AGENT_PROMPT)
     context = LLMContext(tools=agent.tools())
     user_agg, assistant_agg = LLMContextAggregatorPair(context)
@@ -414,21 +414,7 @@ async def run_story(story: Story) -> dict:
         "arc_context": arc.context_words,
         "phantoms": agent.phantoms,
         "routes": [d["route"] for d in guard.decisions],
-        "shadow": [d.get("shadow_route") or "-" for d in guard.decisions],
-        "learned": max(
-            [
-                float((e.get("out") or {}).get("scam") or 0)
-                for e in events
-                if e.get("type") == "adapter"
-            ]
-            or [0.0]
-        ),
-        "upset": any(
-            (e.get("out") or {}).get("distress") in ("upset", "crisis")
-            and float((e.get("out") or {}).get("distress_p") or 0) >= 0.6
-            for e in events
-            if e.get("type") == "adapter"
-        ),
+        "scam": max([e["scam"] for e in events if e.get("type") == "scam_score"] or [0.0]),
     }
 
 
@@ -457,14 +443,8 @@ async def main(names: list[str]):
         print(
             f"   tools:  {', '.join(r['calls']) or '(none)'}   (Arc stream: {r['arc_context']} of Lulu's words)"
         )
-        print(f"   learned model: peak scam {r['learned']:.2f}{' · upset' if r['upset'] else ''}")
         print(
-            f"   guard:  {' → '.join(r['routes'])}"
-            + (
-                f"   (adapters, shadow: {' → '.join(r['shadow'])})"
-                if any(x != "-" for x in r["shadow"])
-                else ""
-            )
+            f"   guard:  {' → '.join(r['routes'])}   (Arc's scam score peaked at {r['scam']:.2f})"
         )
         if r["phantoms"]:
             print(f"   ~~ caught a claim without the tool, and Lulu was corrected: {r['phantoms']}")

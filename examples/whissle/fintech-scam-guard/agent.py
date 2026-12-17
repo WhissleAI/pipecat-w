@@ -27,6 +27,7 @@ from typing import Any
 
 from bank.linker import spoken_digits
 from bank.reply_check import claimed
+from decision_log import DecisionLog
 from loguru import logger
 
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
@@ -169,6 +170,34 @@ VERIFIED_ONLY = {
 }
 
 
+#: What an approval in the app stands for, and the tools whose every answer is recorded.
+ACTION_TOOLS = {
+    "transfer": "prepare_transfer",
+    "contact": "update_contact",
+    "unfreeze": "unfreeze_card",
+}
+RISKY = set(ACTION_TOOLS.values())
+#: Refusals that are not about a scam, in the record's words.
+REFUSALS = {
+    "identity_failed": "Identity check failed",
+    "identity_not_verified": "Caller not verified",
+    "scam_report_lock": "Locked after a scam report",
+    "payee_not_saved": "Not a saved payee",
+    "amount_unclear": "Amount unclear",
+    "amount_over_balance": "Amount not within the balance",
+    "over_daily_limit": "Over the daily limit",
+    "field_not_allowed": "This detail can't be changed on a call",
+    "value_not_a_mask": "New value not heard clearly",
+}
+
+
+def _facts(kind: str, shown: dict) -> dict:
+    """What the record says about an approval: no names, no new phone number or email."""
+    if kind == "transfer":
+        return {"amount": shown["amount"], "payee": shown["payee_id"]}
+    return {"field": shown["field"]} if kind == "contact" else {}
+
+
 class MockBank:
     """One wallet account. In memory; nothing here is real."""
 
@@ -232,6 +261,10 @@ class AgentSession:
         self.done_tools: set[str] = set()  # actions that succeeded anywhere in this call
         self.pending: dict[str, dict] = {}  # approvals waiting in the app
         self.approved: list[dict] = []  # the ones tapped through
+        self.record: DecisionLog | None = (
+            None  # why each answer was yes or no, saved as it is given
+        )
+        self._turn = 0
 
     # ---------- policy
     def risk(self) -> dict:
@@ -247,23 +280,59 @@ class AgentSession:
         r = self.risk()
         g = self.guard
         if g and g.get("level") not in (None, "normal") and not r["locked"]:
-            return {
-                "status": "refused",
-                "reason": f"{what} is off on this call: {'; '.join(g.get('reasons') or ['warning signs'])}. "
+            return self._refuse(
+                g.get("rule") or "guard",
+                f"{what} is off on this call: {'; '.join(g.get('reasons') or ['warning signs'])}. "
                 "It can be done in the app after the call, or with a specialist.",
-            }
+            )
         if r["locked"]:
-            return {
-                "status": "refused",
-                "reason": f"{what} is locked for 24 hours after a scam report, for the caller's safety.",
-            }
-        if r["elevated"]:
-            return {
-                "status": "refused",
-                "reason": f"{what} is paused: this call shows warning signs ({'; '.join(r['signs'])}). "
+            return self._refuse(
+                "scam_report_lock",
+                f"{what} is locked for 24 hours after a scam report, for the caller's safety.",
+            )
+        if r["elevated"] and not (g and g.get("story")):  # said since the guard last decided
+            return self._refuse(
+                "described_one_sign",
+                f"{what} is paused: this call shows warning signs ({'; '.join(r['signs'])}). "
                 "It can be done in the app after the call, or with a specialist.",
-            }
+            )
         return None
+
+    # ---------- the decision record
+    def record_turn(self, decision: dict, off: list[str], turn: int):
+        """What the guard allowed on this turn, and why."""
+        self._turn = turn
+        if not self.record:
+            return
+        try:
+            self._record(
+                event="turn",
+                outcome="blocked" if "prepare_transfer" in off else "allowed",
+                decided_by="rules",
+                rule=decision["rule"],
+                reasons=decision["reasons"],
+                tools_off=off,
+            )
+        except OSError as e:  # the call goes on; money doesn't, its own record will fail too
+            logger.error(f"decision record not saved: {e.__class__.__name__}")
+
+    def _record(self, **what):
+        """Raises ``OSError`` when it can't be saved, so nothing risky happens unrecorded."""
+        if not self.record:
+            return
+        g = self.guard or {}
+        identity = self.bank_session.verify.snapshot()["level"] if self.bank_session else None
+        self.record.add(
+            turn=self._turn,
+            route=g.get("route"),
+            level=g.get("level"),
+            arc=g.get("arc"),
+            identity=identity,
+            **what,
+        )
+
+    def _refuse(self, rule: str, reason: str, **more) -> dict:
+        return {"status": "refused", "rule": rule, "reason": reason, **more}
 
     async def _log(self, tool: str, args: dict, kind: str, result: dict):
         entry = {
@@ -290,16 +359,16 @@ class AgentSession:
         if bank is None or name not in VERIFIED_ONLY or bank.verify.allows("account"):
             return None
         if bank.verify.snapshot()["level"] == "failed":
-            return {
-                "status": "refused",
-                "reason": "Identity check failed. Don't say which detail was wrong or discuss the account; offer a person.",
-            }
-        return {
-            "status": "refused",
-            "reason": "Verify the caller first.",
-            "ask": "Their full name, plus one of: date of birth, card's last 4 digits, phone number on file. "
+            return self._refuse(
+                "identity_failed",
+                "Identity check failed. Don't say which detail was wrong or discuss the account; offer a person.",
+            )
+        return self._refuse(
+            "identity_not_verified",
+            "Verify the caller first.",
+            ask="Their full name, plus one of: date of birth, card's last 4 digits, phone number on file. "
             "Then call this tool again.",
-        }
+        )
 
     # ---------- action integrity
     def new_turn(self):
@@ -470,18 +539,18 @@ class AgentSession:
             return refused
         payee = self._payee(str(args.get("payee", "")))
         if not payee:
-            return {"status": "refused", "reason": "Not a saved payee. " + POLICIES["new_payee"]}
+            return self._refuse("payee_not_saved", "Not a saved payee. " + POLICIES["new_payee"])
         try:
             amount = float(str(args.get("amount", "0")).replace(",", "").replace("$", ""))
         except ValueError:
-            return {"status": "refused", "reason": "Unclear amount: ask the caller for it."}
+            return self._refuse("amount_unclear", "Unclear amount: ask the caller for it.")
         if amount <= 0 or amount > self.bank.balance:
-            return {
-                "status": "refused",
-                "reason": "The amount must be more than zero and no more than the balance.",
-            }
+            return self._refuse(
+                "amount_over_balance",
+                "The amount must be more than zero and no more than the balance.",
+            )
         if amount > 10000:
-            return {"status": "refused", "reason": "Over the $10,000 daily limit for transfers."}
+            return self._refuse("over_daily_limit", "Over the $10,000 daily limit for transfers.")
         return await self._approval(
             "transfer",
             {
@@ -498,17 +567,16 @@ class AgentSession:
             return refused
         field = args.get("field")
         if field not in ("phone", "email"):
-            return {
-                "status": "refused",
-                "reason": "Only the phone number or email can be changed on a call.",
-            }
+            return self._refuse(
+                "field_not_allowed", "Only the phone number or email can be changed on a call."
+            )
         token = str(args.get("new_value", "")).strip()
         value = self.vault.get(token) if self.vault else None
         if not value:
-            return {
-                "status": "refused",
-                "reason": "Pass the new value as the mask the caller's words became, e.g. [PHONE_1].",
-            }
+            return self._refuse(
+                "value_not_a_mask",
+                "Pass the new value as the mask the caller's words became, e.g. [PHONE_1].",
+            )
         return await self._approval(
             "contact", {"field": field, "token": token}, local={"value": value}
         )
@@ -522,6 +590,16 @@ class AgentSession:
     # ---------- approvals
     async def _approval(self, kind: str, shown: dict, local: dict | None = None) -> dict:
         aid = f"a{next(self._ids)}"
+        self._record(
+            event="action",
+            stage="request",
+            action=ACTION_TOOLS[kind],
+            outcome="waiting",
+            decided_by="rules",
+            rule=(self.guard or {}).get("rule") or "no_signs",
+            approval=aid,
+            **_facts(kind, shown),
+        )
         self.pending[aid] = {"kind": kind, "shown": shown, "local": local or {}}
         await self.send(
             {"type": "approval", "id": aid, "kind": kind, **shown, "account": self.bank.snapshot()}
@@ -537,12 +615,36 @@ class AgentSession:
         item = self.pending.pop(aid, None)
         if not item:
             return {"status": "unknown"}
-        if not approve:
-            return {"status": "declined", "kind": item["kind"]}
         kind, shown = item["kind"], item["shown"]
-        if kind == "transfer":
-            if self.risk()["elevated"]:  # something was said after it was prepared
+
+        def note(outcome: str, by: str, rule: str, reasons: list | None = None):
+            self._record(
+                event="action",
+                stage="approval",
+                action=ACTION_TOOLS[kind],
+                outcome=outcome,
+                decided_by=by,
+                rule=rule,
+                reasons=reasons,
+                approval=aid,
+                **_facts(kind, shown),
+            )
+
+        try:
+            if not approve:
+                note("declined", "customer", "customer_declined")
+                return {"status": "declined", "kind": kind}
+            risky = self._guard_risky("This")  # something may have been said since it was prepared
+            if risky:
+                note("blocked", "rules", risky["rule"], (self.guard or {}).get("reasons"))
                 return {"status": "paused", "kind": kind}
+            note("allowed", "customer", "customer_approved")
+        except OSError as e:
+            logger.error(
+                f"decision record not saved, so {kind} did not go ahead: {e.__class__.__name__}"
+            )
+            return {"status": "paused", "kind": kind}
+        if kind == "transfer":
             self.bank.balance -= shown["amount"]
             self.bank.transactions.insert(
                 0,
@@ -590,6 +692,22 @@ class AgentSession:
         except Exception as e:  # a tool failure is spoken about, not raised
             logger.warning(f"agent: {name} failed: {e}")
             result = {"status": "error", "reason": "The system had a problem; offer a specialist."}
+        rule = result.pop("rule", None)  # for the record, not for the model
+        if name in RISKY and result.get("status") in ("refused", "error"):
+            try:
+                self._record(
+                    event="action",
+                    stage="request",
+                    action=name,
+                    outcome="blocked",
+                    decided_by="rules",
+                    rule=rule or "system_error",
+                    reasons=(self.guard or {}).get("reasons")
+                    if rule == (self.guard or {}).get("rule")
+                    else [REFUSALS.get(rule, "The system had a problem")],
+                )
+            except OSError as e:  # it was refused anyway
+                logger.error(f"decision record not saved: {e.__class__.__name__}")
         await self._log(name, copy.deepcopy(args), kind or "scripted", result)
         if result.get("status") not in ("refused", "error"):
             self.results.append((name, copy.deepcopy(args), copy.deepcopy(result)))

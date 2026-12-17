@@ -797,6 +797,7 @@ class ArcTaggerProcessor(FrameProcessor):
         mask_codes: bool = False,
         not_pii: list[str] | None = None,
         per_word: bool = False,
+        speaker: str | None = None,
         **kwargs,
     ):
         """Initialize the processor.
@@ -826,6 +827,9 @@ class ArcTaggerProcessor(FrameProcessor):
                 running read-out (``ArcTagsFrame.word_readouts``), also when the STT
                 service sends several new words in one interim. Only the words that
                 changed since the last interim are pushed again.
+            speaker: Who speaks on this line, e.g. ``"caller"``, when it carries one person.
+                Set it when you also use :meth:`add_context`, so Arc can tell the two sides
+                apart. It replaces the STT service's own speaker labels.
             mask_codes: Mask codes and PINs by rule: 4+ digit numbers that aren't
                 money, and 4+ spoken digits in a row, as ``[CODE]``. Needs ``redact``.
             not_pii: Words that are nobody's personal details on this line, such as the
@@ -873,6 +877,7 @@ class ArcTaggerProcessor(FrameProcessor):
         self._vault = PiiVault() if vault else None
         self._pending_context: list[tuple[str, str]] = []
         self._per_word = per_word
+        self._speaker = speaker
         self._inflight: list[str] = []  # the open utterance's words as last pushed
         self.context_words = 0  # words fed by add_context, for diagnostics
         self._tagged, self._tag_s = 0, 0.0  # words read, and the model's time on them
@@ -1038,7 +1043,7 @@ class ArcTaggerProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
     async def _tag(self, frame: TranscriptionFrame | InterimTranscriptionFrame, *, final: bool):
-        speaker = frame.speaker.label if frame.speaker else None
+        speaker = self._speaker or (frame.speaker.label if frame.speaker else None)
         raw = frame.text.split()
         words: list[Any] = [{"w": w, "spk": speaker} if speaker is not None else w for w in raw]
         if not words:
@@ -1162,6 +1167,8 @@ class ArcTaggerProcessor(FrameProcessor):
             if self._known
             else list(self._spans)
         )
+        # longest first: a known full name stays one mask when Arc read it as two names
+        spans.sort(key=lambda x: x["start"] - x["end"])
         if self._mask_codes:
             masked = [
                 (x["start"], x["end"])
