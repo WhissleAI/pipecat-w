@@ -9,13 +9,12 @@ A LangGraph state graph runs on every caller turn, before the LLM:
                           (all) ──▶ explain ──▶ END
 
 ``sense`` reads what the caller described (``bank/assist.py``: a safe wallet, a code someone
-asked for, secrecy), the Arc Guard adapters when loaded (learned: running scam risk, the
-caller's likely flow, distress) and the account (a scam report locks transfers).
+asked for, secrecy), Arc Tagger's scam score for the call so far with the cues behind it, and
+the account (a scam report locks transfers).
 
-Arc's own scam scores decide nothing here. They describe a scammer phoning a
-victim, and people who phone their bank sound alike: "Hello, this is ..." reads as posing,
-"change my number, please" as pressure. Acting on them stopped 37% of ordinary calls
-(``eval_guard.py``).
+Arc's older per-sentence scam tags (``safety.scam.*``) decide nothing here. They describe a
+scammer phoning a victim, and people who phone their bank sound alike: "Hello, this is ..."
+reads as posing. The score used is ``safety.scam_call``, trained on customers calling a bank.
 ``assess`` turns them into a risk level, and the router picks the tools the LLM is
 even shown this turn, so a refused tool is not merely refused but absent. ``explain``
 writes the guidance Lulu reads in front of the caller's words and the reasons the page
@@ -48,7 +47,7 @@ class GuardState(TypedDict, total=False):
     # sensed
     story: bool  # the caller described a scam
     signs: list[str]  # what they described, by name
-    adapter: dict | None  # the Arc Guard adapters' latest output, if loaded
+    arc: dict | None  # Arc's scam score for the call: {"scam", "threshold", "on", "cues"}
     locked: bool  # transfers locked after a scam report
     crisis: bool  # crisis words in this turn, matched on this computer
     # decided
@@ -56,7 +55,7 @@ class GuardState(TypedDict, total=False):
     care: bool
     route: str
     allowed: list[str]
-    flow: str | None
+    rule: str  # the id of the rule that set the level, for the decision record
     reasons: list[str]
     guidance: str
 
@@ -65,41 +64,62 @@ def _sense(state: GuardState) -> GuardState:
     return {
         "story": bool(state.get("story")),
         "signs": state.get("signs") or [],
-        "adapter": state.get("adapter"),
+        "arc": state.get("arc"),
         "locked": bool(state.get("locked")),
         "crisis": bool(state.get("crisis")),
     }
 
 
+#: Under this score, one described sign is taken as innocent ("my boss is my mum"). Set on test calls.
+LOW = 0.3
+#: What Arc heard, in the words a person would use.
+CUES = {
+    "secrecy": "told to keep it secret",
+    "coached": "being told what to do",
+    "impersonation": "contacted by someone claiming to be official",
+    "code_request": "asked for a code or password",
+    "remote_access": "someone else on their screen",
+    "safe_account": "told to move money to keep it safe",
+    "advance_fee": "asked to pay first",
+    "odd_payment": "asked to pay in an unusual way",
+    "pass_on_money": "asked to pass money on",
+    "changed_details": "payment details changed by message",
+    "unseen_goods": "paying for something never seen",
+    "false_profit": "shown profits on a site",
+    "threat": "threatened",
+}
+
+
 def _assess(state: GuardState) -> GuardState:
-    story, ad = state["story"], state.get("adapter") or {}
+    """The level, and the one rule that set it. Two things count: what the caller described, matched
+    by rules, and Arc's score. Either alone turns payments off; both name it a scam. One described
+    sign doesn't count while Arc's score is low; two always turn payments off."""
+    story, arc = state["story"], state.get("arc") or {}
+    on = bool(arc.get("on"))
+    low = bool(arc) and arc["scam"] < LOW  # no score (an older Arc Tagger) is not a low score
     reasons = list(state["signs"]) if story else []
-    # the learned model backs up a story; alone it was wrong on 13 of 139 ordinary calls
-    scam_on = story and bool(ad.get("scam_on"))
-    if scam_on:
-        reasons.append("Arc’s learned model judges this call a scam")  # same words as the page
-    # the flow head is weak (macro-F1 ~0.24 on held-out calls; it read "my mom's in the hospital" as a
-    # lost card), so it is logged and never told to Lulu. The scam head counts only past its threshold.
-    flow = ad.get("flow") if float(ad.get("flow_p") or 0) >= 0.6 else None
+    if on:
+        heard = [CUES[c] for c in arc.get("cues") or [] if c in CUES]
+        reasons += [h for h in heard if h not in reasons] or ["Arc hears a scam in this call"]
     if state["locked"]:
-        level = "locked"
-    elif story and (len(state["signs"]) >= 2 or scam_on):
-        level = "high"
+        level, rule = "locked", "scam_report_lock"
+    elif story and on:
+        level, rule = "high", "described_and_arc"
+    elif story and len(state["signs"]) >= 2:
+        level, rule = "elevated" if low else "high", "described_two_signs"
+    elif story and low:
+        level, rule = "normal", "described_but_low_score"
     elif story:
-        level = "elevated"
+        level, rule = "elevated", "described_one_sign"
+    elif on:
+        level, rule = "elevated", "arc_score"
     else:
-        level = "normal"
-    # words decide this, not the adapter: its crisis class had one test example, it missed the
-    # crisis call in calls.json and it fired on "Never mind. Forget it."
-    care = state["crisis"]
+        level, rule = "normal", "no_signs"
+    care = state["crisis"]  # words decide this, never a model
     if care:
         reasons.append("Caller may be in crisis")
-    return {
-        "level": level,
-        "care": care,
-        "reasons": reasons,
-        "flow": flow if flow and flow != "other" else None,
-    }
+        rule = "crisis_words"
+    return {"level": level, "care": care, "reasons": reasons, "rule": rule}
 
 
 def _route(state: GuardState) -> str:
@@ -186,12 +206,12 @@ GRAPH = build_guard_graph()
 
 
 def decide(
-    signs: list[str], adapter: dict | None, locked: bool, crisis: bool = False, story: bool = False
+    signs: list[str], arc: dict | None, locked: bool, crisis: bool = False, story: bool = False
 ) -> dict[str, Any]:
-    """Run the graph once: level, route, allowed tools, guidance and reasons."""
+    """Run the graph once: level, route, allowed tools, guidance, reasons and the rule that decided."""
     out = GRAPH.invoke(
-        {"signs": signs, "story": story, "adapter": adapter, "locked": locked, "crisis": crisis}
+        {"signs": signs, "story": story, "arc": arc, "locked": locked, "crisis": crisis}
     )
     return {
-        k: out.get(k) for k in ("level", "route", "allowed", "guidance", "reasons", "flow", "care")
+        k: out.get(k) for k in ("level", "route", "allowed", "guidance", "reasons", "rule", "care")
     }

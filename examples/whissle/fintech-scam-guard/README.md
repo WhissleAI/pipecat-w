@@ -33,10 +33,10 @@ Two questions, answered separately:
 - **Caller:** Not verified yet, Checking, One detail wrong, Verified, Not verified, or Not the
   account holder. This comes from comparing what was said with the record.
 - **Is the caller being scammed?** No signs so far, Possible scam, Likely scam, Scam reported,
-  or Care first. It changes only when the caller describes a scam.
+  or Care first. It changes when the caller describes a scam, or Arc's score crosses its threshold.
 
 Below them: what was masked, and an activity list with the call's clock. The card at the end is
-read from what happened on the call (`outcome.py`). **Details** (or the D key) adds Arc's
+read from what happened on the call (`outcome.py`), with why each answer was given. **Details** (or the D key) adds Arc's
 readings, Lulu's allowed tools, the last text the model received, and the measured speed.
 
 Colours have one meaning each: green matches, amber needs a check, red is wrong, teal is masked.
@@ -61,7 +61,7 @@ STT is Speechmatics' Agent STT endpoint with its `linden-1` model, pinned
   because pipecat's expressive conversation passes Arc's `perception` into the
   context, e.g.
   `([arc_intent intent.report_inform=0.65],[arc_emotion affect.emotion.fear=0.70]) ... It's [PHONE_1]. [PROFANITY] it, I'm scared.`
-  Arc's scam scores are left out: see [The guard graph](#the-guard-graph-langgraph).
+  Arc's scam scores go to the guard instead: see [The guard graph](#the-guard-graph-langgraph).
 - **Try it:** say your card number, a code, the customer's name or a swear word. Each
   is masked on the page as you say it, and Lulu never receives it. Or tell Lulu that
   "someone from the bank" told you to move your money.
@@ -213,7 +213,7 @@ front of Arc, does hear the call audio.
 processor between Arc and the user aggregator):
 
 ```
-sense (what the caller described, learned model, account lock) ──▶ assess ──▶ route
+sense (what the caller described, Arc's scam score, account lock) ──▶ assess ──▶ route
    normal: every tool · restrict: no money or account changes · protect: also say it's a scam
    care: a person and the 988 line first
 ──▶ explain (Lulu's guidance, the page's reasons)
@@ -222,42 +222,84 @@ sense (what the caller described, learned model, account lock) ──▶ assess 
 The route decides which tools the LLM is even shown that turn (`LLMSetToolsFrame`), so a money
 tool on a risky call is absent, not merely refused. The agent's own policy is a second line.
 
-**Arc's scam scores decide nothing here.** They were trained on a scammer phoning a victim, and
-this is the other way round: customers phone their bank. "Hello, this is ..." then reads as
-posing as someone, and "I got a new phone number" as pressure. `bank/assist.py` looks for a scam
-the caller *describes* instead: a safe wallet, a code someone wants, secrecy, remote access.
+No separate model directs the call. Rules in code decide; Arc Tagger gives them two things to go by, and
+the LLM only talks. `bank/assist.py` looks for a scam the caller *describes*: a safe wallet, a code someone
+wants, secrecy, remote access. Arc's scam score covers what no rule spells out.
 
-`eval_guard.py` measures this on 436 labelled synthetic calls to a bank, with the real Arc:
+| Rule | When | Result |
+|---|---|---|
+| `no_signs` | neither | every tool |
+| `described_but_low_score` | one described sign, but Arc's score is low | every tool |
+| `described_one_sign` | the caller describes a scam, one sign | payments and account changes off |
+| `arc_score` | Arc's score crossed its threshold | payments and account changes off |
+| `described_two_signs`, `described_and_arc` | two signs, or one and Arc | off, and Lulu says it's a scam (two signs with a low score: off only) |
+| `scam_report_lock` | a scam was reported | off for 24 hours |
+| `crisis_words` | words of crisis | a person and the 988 line first |
+
+Arc's older per-sentence scam tags decide nothing. They were trained on a scammer phoning a victim, and
+this is the other way round: "Hello, this is ..." then reads as posing as someone.
+
+A caller who gives their name and card in the middle of a scam dips the score for that turn, so each
+score counts for one turn more. One described sign is ignored while the score is under 0.30.
+
+`eval_guard.py` measures the whole guard on labelled calls, with the real Arc. These 200 calls were
+opened once, after the model, threshold and rules were final:
 
 | | Scam calls caught | Ordinary calls stopped by mistake |
 |---|---|---|
-| Acting on Arc's scam scores (before) | 133 of 155 | 104 of 281 (37%) |
-| Acting on a described scam (now) | 140 of 155 | 24 of 281 (8.5%) |
-| Now, on the half not used to choose the rule | 76 of 81 | 16 of 142 (11%) |
+| Rules alone | 10 of 100 | 14 of 100 |
+| Rules and Arc's score (this demo) | 52 of 100 | 18 of 100 |
 
-On 40 ordinary opening lines written before testing (`openings.json`), false alarms fell from
-10 to 1 ("This is Officer Daniels' wife, Ellen ..."). It was left unfixed, so the number stays honest.
-The calls are synthetic, and the learned model was trained on many of them. Expect worse on real
-calls, and measure there before relying on it.
+**It misses about half the scams, and most of the mistakes come from the rules.** The calls used for
+choosing the threshold looked better (116 of 140 caught). All of them are synthetic. Don't rely on this with
+real customers: measure on real calls first.
 
-## The learned scam model
+## One model: Arc Tagger
 
-Arc Tagger's `variants/bank-calls` (a preview, in the arc-tagger-c checkout) keeps a running scam score over the
-whole call, from Arc's read-outs and the masked words. `turn_guard.load_arc_guard()` loads it when its files are there. It steps on
-every word, the caller's and Lulu's, and is re-run from a saved state when an interim is revised.
+The same Arc Tagger that masks the words scores the call. From version 0.7 it has a running tag for
+"this customer is being scammed" (`safety.scam_call`) and 13 cues behind it, such as secrecy or a request
+for a code (`safety.scam_cue`). They are read after every word, with Lulu's words as context. An older
+Arc Tagger has no such tags; the demo then runs on the rules alone.
 
-It is a preview, marked not released, so the demo runs it in the shadow: its score is logged and shown, and decides
-nothing. On 120 independent synthetic calls it caught 17 of 60 scams and flagged 4 of 60 ordinary calls. Words Arc masks
-reach it masked.
+It replaces a separate add-on model. On the same 200 calls:
 
-`ARC_GUARD_MODE`:
-- `enforce` (the default): the adapter counts, but only if the artifact
-  says `released` (its release rule, recorded in the model's JSON).
-- `shadow`: the adapter runs and is shown, and the log records what it would have done.
+| | Scam calls caught | Ordinary calls flagged |
+|---|---|---|
+| The separate add-on (before) | 8 of 100 | 17 of 100 |
+| Arc Tagger's own score | 50 of 100 | 7 of 100 |
+
+Short calls are the weak spot: 17 of 50 scams caught under 80 words. The score comes with Arc's banking
+model, a preview; see [Choose Arc's model](#choose-arcs-model).
+
+## Why the answer was no: the decision record
+
+`decision_log.py` saves one line per decision in `decisions/<call>.jsonl` (gitignored): every caller turn,
+and every payment, contact change or card unfreeze, allowed or not. Each line has:
+
+- what was asked, and whether it was blocked, sent for approval, approved or declined, and by whom (a rule or the customer)
+- the rule that decided, and the signs it went by
+- Arc's score, its threshold, the cues and the word it was read at
+- the identity level, the tools that were off, and the turn
+- the model's version and file hash, and a hash of the rule files
+
+**No personal data.** A line holds no words from the call and no names, numbers or new contact details.
+A payee is its id. Only listed fields can be written.
+
+**No record, no payment.** If the line can't be saved, the payment or change doesn't go ahead.
+
+**Edits show.** Each line carries the hash of the one before. Cutting lines off the end doesn't show by
+itself, so the server logs the last hash when a call ends: keep it, or the lines, in write-once storage.
+
+```bash
+python decision_log.py show decisions/<call>.jsonl
+python decision_log.py verify decisions/<call>.jsonl
+```
+
+The card at the end of a call shows the same under "Why each answer was given".
 
 ## Run
 
-Build `arc-tagger-c` (it has its own README), then from the repo root:
+Build `arc-tagger-c` and fetch a model (it has its own README), then from the repo root:
 
 ```bash
 uv sync --extra speechmatics --extra qwen
@@ -266,11 +308,23 @@ cd examples/whissle/fintech-scam-guard
 ARCTAG_HOME=/path/to/arc-tagger-c python server.py     # http://localhost:7860
 ```
 
+### Choose Arc's model
+
+| Model | Fetch it, in the `arc-tagger-c` checkout | Run it |
+|---|---|---|
+| **banking** (preview) | `ARCTAG_KEY=... ./scripts/fetch_banking.sh`, with a key from Whissle | `python server.py --model banking` |
+| **standard** | `./scripts/fetch_model.sh`, with a Hugging Face token | `python server.py --model standard` |
+
+Without `--model`, the demo takes the banking model when it's there. The standard model masks and tags the
+same way but has no scam score, so the rules decide alone. In your own pipeline, pass the name to the service:
+`ArcTaggerProcessor(model_dir="banking", ...)`.
+
 Keys go in the environment or in a `.env` file next to `server.py` (gitignored):
 
 | Variable               | Use                                                                    |
 | ---------------------- | ---------------------------------------------------------------------- |
 | `ARCTAG_HOME`          | The arc-tagger-c checkout (model in `model/`, library in `build/`)     |
+| `ARCTAG_MODEL`         | Arc's model: `banking`, `standard` or a folder                         |
 | `ARCTAG_LIB`           | Optional: the `libarctag` shared library, if it isn't in `build/`      |
 | `SPEECHMATICS_API_KEY` | Speech recognition, for sample and live calls |
 | `DEEPGRAM_API_KEY`     | Lulu's voice (Deepgram Flux), live and in `make_call_audio.py` |

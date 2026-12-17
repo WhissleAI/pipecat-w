@@ -1,6 +1,6 @@
 """How often the guard is right, on labelled calls *to* a bank: scams it catches, false alarms.
 
-Each call's caller turns go through the real Arc, bank session, learned adapter and guard, with
+Each call's caller turns go through the real Arc, bank session and guard, with
 the agent's turns fed back as context, as on a live call. No language model, no speech recognition.
 
     python eval_guard.py dialogues.jsonl [--out rows.json]    # {"kind": "scam"|"legit", "turns": [{"spk", "text"}]}
@@ -38,12 +38,12 @@ def load(path: Path) -> list[dict]:
     return calls
 
 
-async def run_call(call: dict, home: Path, adapter) -> list[dict]:
+async def run_call(call: dict, home: Path) -> list[dict]:
     """The guard's decision and what it read, for every caller turn."""
     from agent import AgentSession, MockBank
     from bank.session import BankSession
     from server import ARC_ON_CALL, CUSTOMER, PageSink
-    from turn_guard import TurnGuard
+    from turn_guard import TurnGuard, demo_model
 
     from pipecat.frames.frames import TranscriptionFrame
     from pipecat.pipeline.pipeline import Pipeline
@@ -54,11 +54,11 @@ async def run_call(call: dict, home: Path, adapter) -> list[dict]:
     async def send(_m):
         pass
 
-    arc = ArcTaggerProcessor(model_dir=home / "model", **ARC_ON_CALL)
+    arc = ArcTaggerProcessor(model_dir=demo_model(home), **ARC_ON_CALL)
     agent = AgentSession(MockBank(), arc.vault, send)
     bank = agent.bank_session = BankSession(send, "talk", vault=arc.vault)
     bank.attach(arc)
-    guard = TurnGuard(agent, arc, send, adapter=adapter, bank=bank)
+    guard = TurnGuard(agent, arc, send, bank=bank)
     worker = PipelineWorker(Pipeline([arc, PageSink(send, bank), guard]), idle_timeout_secs=None)
     runner = WorkerRunner(handle_sigint=False)
     await runner.add_workers(worker)
@@ -84,7 +84,8 @@ async def run_call(call: dict, home: Path, adapter) -> list[dict]:
                 "story": round(a.scam_score, 2),
                 "why": a.scam_why,
                 "label": turn.get("scam"),
-                "adapter": round(float((guard._last_out or {}).get("scam") or 0), 3),
+                "rule": d["rule"],
+                "arc": d["arc"],
                 "text": text,
             }
         )
@@ -94,13 +95,10 @@ async def run_call(call: dict, home: Path, adapter) -> list[dict]:
 
 
 async def evaluate(calls: list[dict], home: Path) -> list[dict]:
-    from turn_guard import load_arc_guard
-
-    adapter = load_arc_guard()
     return [
         {
             **{k: c.get(k) for k in ("id", "kind", "scenario")},
-            "rows": await run_call(c, home, adapter),
+            "rows": await run_call(c, home),
         }
         for c in calls
     ]

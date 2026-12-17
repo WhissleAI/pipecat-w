@@ -141,6 +141,29 @@ def find_arctag_library(explicit: str | os.PathLike | None = None) -> Path:
     )
 
 
+def find_arctag_model(model: str | os.PathLike | None = None) -> Path:
+    """Find a model's folder, by name or path.
+
+    A name is a model of the ``$ARCTAG_HOME`` checkout: ``"standard"`` is its ``model/``, any other
+    its ``models/<name>/``, e.g. ``"banking"``. Without one, ``$ARCTAG_MODEL`` (a name or path) or
+    else the standard model is used.
+
+    Raises:
+        FileNotFoundError: If the model isn't there.
+    """
+    choice = str(model or os.environ.get("ARCTAG_MODEL") or "standard")
+    folder, home = Path(choice), os.environ.get("ARCTAG_HOME")
+    if home and choice.isidentifier() and not (folder / "arctag_meta.json").is_file():
+        folder = Path(home) / ("model" if choice == "standard" else f"models/{choice}")
+    if (folder / "arctag_meta.json").is_file():
+        return folder
+    raise FileNotFoundError(
+        f"No Arc Tagger model at {folder}. Fetch one in the arc-tagger-c checkout "
+        "(scripts/fetch_model.sh, or scripts/fetch_banking.sh with a key) and set ARCTAG_HOME, "
+        "or pass the model's folder."
+    )
+
+
 class ArcTaggerLibrary:
     """A thin ``ctypes`` binding of ``include/arctag.h``."""
 
@@ -782,7 +805,7 @@ class ArcTaggerProcessor(FrameProcessor):
     def __init__(
         self,
         *,
-        model_dir: str | os.PathLike,
+        model_dir: str | os.PathLike | None = None,
         lib_path: str | os.PathLike | None = None,
         config: dict[str, Any] | str | os.PathLike | None = None,
         options: dict[str, str] | None = None,
@@ -797,12 +820,14 @@ class ArcTaggerProcessor(FrameProcessor):
         mask_codes: bool = False,
         not_pii: list[str] | None = None,
         per_word: bool = False,
+        speaker: str | None = None,
         **kwargs,
     ):
         """Initialize the processor.
 
         Args:
-            model_dir: The Arc Tagger model directory.
+            model_dir: The Arc Tagger model: a folder, or the name of one in ``$ARCTAG_HOME``, such
+                as ``"standard"`` or ``"banking"`` (see :func:`find_arctag_model`).
             lib_path: The shared library; by default ``$ARCTAG_LIB`` or ``$ARCTAG_HOME/build``.
             config: A config: dict, JSON string or ``configs/*.json`` path.
             options: Single options applied after the config.
@@ -826,6 +851,9 @@ class ArcTaggerProcessor(FrameProcessor):
                 running read-out (``ArcTagsFrame.word_readouts``), also when the STT
                 service sends several new words in one interim. Only the words that
                 changed since the last interim are pushed again.
+            speaker: Who speaks on this line, e.g. ``"caller"``, when it carries one person.
+                Set it when you also use :meth:`add_context`, so Arc can tell the two sides
+                apart. It replaces the STT service's own speaker labels.
             mask_codes: Mask codes and PINs by rule: 4+ digit numbers that aren't
                 money, and 4+ spoken digits in a row, as ``[CODE]``. Needs ``redact``.
             not_pii: Words that are nobody's personal details on this line, such as the
@@ -873,6 +901,7 @@ class ArcTaggerProcessor(FrameProcessor):
         self._vault = PiiVault() if vault else None
         self._pending_context: list[tuple[str, str]] = []
         self._per_word = per_word
+        self._speaker = speaker
         self._inflight: list[str] = []  # the open utterance's words as last pushed
         self.context_words = 0  # words fed by add_context, for diagnostics
         self._tagged, self._tag_s = 0, 0.0  # words read, and the model's time on them
@@ -903,7 +932,7 @@ class ArcTaggerProcessor(FrameProcessor):
         logger.debug(f"{self}: Arc Tagger library {library.version}")
         tagger = ArcTagger(
             library,
-            self._model_dir,
+            find_arctag_model(self._model_dir),
             precision=self._precision,
             threads=self._threads,
             config=self._config,
@@ -915,7 +944,7 @@ class ArcTaggerProcessor(FrameProcessor):
                 tagger.close()
                 tagger = ArcTagger(
                     library,
-                    self._model_dir,
+                    find_arctag_model(self._model_dir),
                     precision=self._precision,
                     threads=self._threads,
                     config=self._config,
@@ -1038,7 +1067,7 @@ class ArcTaggerProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
     async def _tag(self, frame: TranscriptionFrame | InterimTranscriptionFrame, *, final: bool):
-        speaker = frame.speaker.label if frame.speaker else None
+        speaker = self._speaker or (frame.speaker.label if frame.speaker else None)
         raw = frame.text.split()
         words: list[Any] = [{"w": w, "spk": speaker} if speaker is not None else w for w in raw]
         if not words:
@@ -1162,6 +1191,8 @@ class ArcTaggerProcessor(FrameProcessor):
             if self._known
             else list(self._spans)
         )
+        # longest first: a known full name stays one mask when Arc read it as two names
+        spans.sort(key=lambda x: x["start"] - x["end"])
         if self._mask_codes:
             masked = [
                 (x["start"], x["end"])

@@ -33,6 +33,7 @@ import uvicorn
 from agent import VERIFIED_ONLY
 from bank.linker import load_profile
 from bank.session import BankSession, known_pii, page_profile
+from decision_log import DecisionLog, model_version
 from demo_call import LinesBusy, load_calls, run_call
 from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -41,7 +42,7 @@ from fastapi.staticfiles import StaticFiles
 from live import llm_provider
 from loguru import logger
 from outcome import outcome
-from turn_guard import load_arc_guard
+from turn_guard import demo_model
 
 from pipecat.frames.frames import Frame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
@@ -58,16 +59,20 @@ load_dotenv(HERE / ".env")
 ARCTAG_HOME = Path(os.environ.get("ARCTAG_HOME", HERE / "arc-tagger-c"))
 #: What the bank already knows about the account holder: masked on sight.
 CUSTOMER = known_pii(load_profile())  # every value on file, in the ways people say it
-#: Arc on the caller's line, the same for every kind of call. Its scam scores stay out of what Lulu's
-#: model reads: they describe a scammer phoning a victim, and here the caller phones the bank.
+#: The contact-center config, plus the read-outs that run over the whole call (the scam score).
+CALL_CONFIG = json.loads((ARCTAG_HOME / "configs" / "contact_center.json").read_text())
+CALL_CONFIG["emit"] = [*CALL_CONFIG["emit"], "state"]
+#: Arc on the caller's line, the same for every kind of call. Its scam scores go to the guard, which
+#: sets the rules for the turn; Lulu's model gets the rules, not the scores.
 ARC_ON_CALL = {
-    "config": ARCTAG_HOME / "configs" / "contact_center.json",
+    "config": CALL_CONFIG,
     "redact": True,
     "vault": True,
     "known_pii": CUSTOMER,
     "mask_codes": True,
     "not_pii": ["Lulu"],
     "per_word": True,
+    "speaker": "caller",  # Lulu's words go in as context: Arc has to know who said what
     "perception_sections": {"arc_intent": "intent", "arc_act": "act", "arc_emotion": "emotion"},
 }
 HIGHLIGHT_FAMILIES = {"entity", "number"}
@@ -122,6 +127,13 @@ class PageSink(FrameProcessor):
             await self.bank.on_tags(frame, speaker)
 
 
+def log_last_hash(agent):
+    """The end of the call's record, kept in a second place: a line cut from the file then shows."""
+    if agent and agent.record and agent.record.records:
+        last = agent.record.records[-1]
+        logger.info(f"decisions {agent.record.call}: {last['seq']} saved, last hash {last['hash']}")
+
+
 def build_app(args) -> FastAPI:
     app = FastAPI()
     recorded = load_calls()
@@ -137,6 +149,11 @@ def build_app(args) -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     asr_key = os.environ.get("SPEECHMATICS_API_KEY")
+    meta = json.loads((Path(args.model) / "arctag_meta.json").read_text())
+    arc_model = {
+        "version": meta.get("version"),
+        "scores": "safety.scam_call" in meta.get("state_groups", []),
+    }
     library = ArcTaggerLibrary(find_arctag_library(args.lib))
     known = {c: [[w.lower() for w in t.split()] for t in terms] for c, terms in CUSTOMER.items()}
 
@@ -198,8 +215,23 @@ def build_app(args) -> FastAPI:
         reader = await asyncio.to_thread(ArcTagger, library, args.model, options={"domain": "talk"})
         sid = uuid.uuid4().hex
         session = SESSIONS[sid] = {"send": send, "state": state, "lock": lock, "agent": None}
+
+        def joined(agent):
+            """A call began: its tools answer this page, and its decisions are saved."""
+            agent.record = DecisionLog(uuid.uuid4().hex[:12], model_version(args.model))
+            session["agent"] = agent
+
+        session["joined"] = joined
         ready = bool(asr_key and llm_provider())
-        await send({"type": "hello", "sid": sid, "live": ready, "needs_id": sorted(VERIFIED_ONLY)})
+        await send(
+            {
+                "type": "hello",
+                "sid": sid,
+                "live": ready,
+                "needs_id": sorted(VERIFIED_ONLY),
+                "model": arc_model,
+            }
+        )
 
         async def stop_call():
             call, state["call"] = state["call"], None
@@ -221,11 +253,11 @@ def build_app(args) -> FastAPI:
                         lambda bank: PageSink(send, bank),
                         reader,
                         known,
-                        adapter=state.setdefault("arc_guard", load_arc_guard()),
-                        on_agent=lambda a: session.__setitem__("agent", a),
+                        on_agent=joined,
                     )
                 finally:
                     free_at[0] = time.monotonic() + 2.5
+                    log_last_hash(session["agent"])
 
             async def run():
                 for left in range(5, -1, -1):
@@ -267,6 +299,7 @@ def build_app(args) -> FastAPI:
                             else {"status": "unknown"}
                         )
                         await send({"type": "approval_result", "id": msg.get("id"), **result})
+                        log_last_hash(agent)
                         if agent:  # if the call is over, its summary changes
                             await send({**outcome(agent), "update": True})
         except WebSocketDisconnect:
@@ -306,9 +339,10 @@ def build_app(args) -> FastAPI:
                 make_sink=make_sink,
                 arc_kwargs={"model_dir": args.model, "lib_path": args.lib, **ARC_ON_CALL},
                 bank=MockBank(),
-                on_agent=lambda a: session.__setitem__("agent", a),
+                on_agent=session["joined"],
             )
         finally:
+            log_last_hash(session["agent"])
             await session["send"]({"type": "call_ended"})
 
     return app
@@ -318,7 +352,10 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--port", type=int, default=7860)
     p.add_argument("--host", default="127.0.0.1")
-    p.add_argument("--model", default=str(ARCTAG_HOME / "model"))
+    p.add_argument(
+        "--model",
+        help="Arc's model: banking, standard or a folder (default: $ARCTAG_MODEL, else banking if fetched)",
+    )
     p.add_argument(
         "--lib", default=None, help="libarctag path (default: $ARCTAG_LIB or $ARCTAG_HOME/build)"
     )
@@ -328,6 +365,7 @@ def main():
         help="debug logs: these include the STT service's raw transcripts, unredacted",
     )
     args = p.parse_args()
+    args.model = str(demo_model(ARCTAG_HOME, args.model))
     # Debug logs carry the raw words (the STT service logs every transcript), so they
     # stay off unless asked for: the log would otherwise keep what Arc redacts.
     logger.remove()
@@ -337,7 +375,7 @@ def main():
     if not args.lib:
         os.environ.setdefault("ARCTAG_HOME", str(ARCTAG_HOME))
     logger.info(
-        f"Arc Tagger from {ARCTAG_HOME}; Speechmatics ASR {'on' if os.environ.get('SPEECHMATICS_API_KEY') else 'off'}"
+        f"Arc Tagger {model_version(args.model)['version']} from {args.model}; Speechmatics ASR {'on' if os.environ.get('SPEECHMATICS_API_KEY') else 'off'}"
     )
     uvicorn.run(build_app(args), host=args.host, port=args.port, log_level="warning")
 

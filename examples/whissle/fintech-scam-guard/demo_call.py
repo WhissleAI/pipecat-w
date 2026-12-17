@@ -30,7 +30,7 @@ from guard_graph import TOOL_KINDS
 from live import RATE, AgentWords, _llm, speech_to_text
 from loguru import logger
 from outcome import outcome
-from turn_guard import TurnGuard
+from turn_guard import TurnGuard, demo_model
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
@@ -286,13 +286,13 @@ async def until(ready, timeout: float) -> bool:
     return True
 
 
-async def set_up(call_send, arc, make_sink, reader, known, adapter=None):
+async def set_up(call_send, arc, make_sink, reader, known):
     """The state both sides of a call share: Lulu's tools, the bank session, the guard, her words."""
     agent = AgentSession(MockBank(), arc.vault, call_send)
     bank = agent.bank_session = BankSession(call_send, "talk", vault=arc.vault)
     bank.attach(arc)
     await bank.start()
-    guard = TurnGuard(agent, arc, call_send, adapter=adapter, bank=bank)
+    guard = TurnGuard(agent, arc, call_send, bank=bank)
     checker = ReplyCheck(load_profile(), reader, known, CLAIMS)
     return (
         agent,
@@ -302,11 +302,9 @@ async def set_up(call_send, arc, make_sink, reader, known, adapter=None):
     )
 
 
-async def run_call(
-    call: dict, send, arc, make_sink, reader, known, adapter=None, on_agent=lambda a: None
-):
+async def run_call(call: dict, send, arc, make_sink, reader, known, on_agent=lambda a: None):
     """Play one recorded call into the models in real time, until its last word."""
-    agent, sink, guard, lulu = await set_up(send, arc, make_sink, reader, known, adapter)
+    agent, sink, guard, lulu = await set_up(send, arc, make_sink, reader, known)
     on_agent(agent)
 
     async def timed(seconds: float):
@@ -480,9 +478,9 @@ def local_arc(home: Path):
         find_arctag_library,
     )
 
-    arc = ArcTaggerProcessor(model_dir=home / "model", **ARC_ON_CALL)
+    arc = ArcTaggerProcessor(model_dir=demo_model(home), **ARC_ON_CALL)
     reader = ArcTagger(
-        ArcTaggerLibrary(find_arctag_library(None)), home / "model", options={"domain": "talk"}
+        ArcTaggerLibrary(find_arctag_library(None)), demo_model(home), options={"domain": "talk"}
     )
     known = {c: [t.lower().split() for t in terms] for c, terms in CUSTOMER.items()}
     return arc, reader, known, lambda send, bank: PageSink(send, bank)
@@ -525,8 +523,6 @@ def problems(call: dict, agent: AgentSession, sent: list[dict]) -> list[str]:
 
 async def play(call: dict, home: Path) -> list[str]:
     """One call through the real services, printed as it goes; what differed from ``expect``."""
-    from turn_guard import load_arc_guard
-
     arc, reader, known, make_sink = local_arc(home)
     sent, t0 = [], time.monotonic()
 
@@ -545,7 +541,7 @@ async def play(call: dict, home: Path) -> list[str]:
             print(at, "   ", m["who"], [i["text"] for i in m["items"]])
 
     agent, context = await run_call(
-        call, send, arc, lambda bank: make_sink(send, bank), reader, known, load_arc_guard()
+        call, send, arc, lambda bank: make_sink(send, bank), reader, known
     )
     reader.close()
     text = json.dumps(context.get_messages()).lower()

@@ -215,6 +215,10 @@ main{grid-template-columns:300px minmax(0,1fr) 330px}
 .end .label{margin-bottom:4px} .end h3{font:700 22px var(--display);margin-bottom:10px}
 .end ul{list-style:none;display:flex;flex-direction:column;gap:7px;font-size:15px} .end li{display:flex;gap:9px;align-items:baseline}
 .end li i{width:9px;height:9px;border-radius:50%;background:var(--ok);flex:none} .end li.warn i{background:var(--amber)}
+.end .log{margin-top:14px;border-top:1px solid var(--line);padding-top:12px;font-size:14px} .log summary{cursor:pointer;font-weight:600}
+.end .log ol{list-style:none;margin-top:10px;display:flex;flex-direction:column;gap:10px} .end .log li{display:block;padding-left:10px;border-left:3px solid var(--ok)}
+.end .log li.blocked,.end .log li.declined{border-color:var(--coral)} .end .log li.waiting{border-color:var(--amber)}
+.log li span,.log li small{display:block} .log small{color:var(--mute);font-size:12px;margin-top:2px}
 /* the customer's phone, beside the call: it never covers the conversation */
 .modal{inset:auto 24px 24px auto;background:none;display:block} .modal .box{border:1px solid var(--line);width:320px}
 @media (max-width:1400px){main{grid-template-columns:270px minmax(0,1fr) 300px;padding:12px 14px;gap:12px}}
@@ -285,7 +289,7 @@ main{grid-template-columns:300px minmax(0,1fr) 330px}
       <div class="cloud empty" id="cloud" style="margin-top:8px">Nothing yet.</div>
       <div class="sec">Speed</div>
       <div class="small" id="speed" style="margin-top:6px">Measured during the call.</div>
-      <div class="sec">Learned scam model</div>
+      <div class="sec">Arc’s scam score</div>
       <div class="small" id="learned" style="margin-top:6px">Waiting for the first word.</div>
     </div>
   </section>
@@ -322,7 +326,7 @@ const MASK_NAMES = {NAME: "Name", CARD: "Card", CODE: "Code", PHONE: "Phone", EM
 const TONES = {clear: "slow and clear", gentle: "gentle voice"};
 const VIRTUAL_MIC = /blackhole|loopback|soundflower|teams audio|zoom ?audio|vb-?cable|virtual|aggregate|multi-output/i;
 
-let view = "watch", CALLS = [], BANK = [], ws = null, sid = null, liveOk = false, stale = null, needsId = [];
+let view = "watch", CALLS = [], BANK = [], ws = null, sid = null, liveOk = false, stale = null, needsId = [], arcModel = {};
 let demo = null, live = null;  // the sample call playing, or the microphone call
 let openEl = null, openSeg = null, luluEl = null, luluWords = [], tone = null, masks = [];
 let id = {level: "none", factors: [], mismatches: 0}, guard = {route: "normal", signs: [], off: []}, account = {}, heard = false, pending = null;
@@ -396,7 +400,7 @@ function handle(m) {
   if (stale) { if (!ACK[stale].includes(m.type)) return; stale = null; }
   if (BANK_MSGS.has(m.type)) { bankReady.then(() => onBank(m)); return; }
   switch (m.type) {
-    case "hello": sid = m.sid; liveOk = m.live; needsId = m.needs_id; paintStatus(); renderBankCards(); renderCards(); break;
+    case "hello": sid = m.sid; liveOk = m.live; needsId = m.needs_id; arcModel = m.model || {}; paintStatus(); renderBankCards(); renderCards(); break;
     case "call_started": t0 = performance.now(); tick(); heard = true; paintStatus(); status(demo ? "On the line" : "Lulu is saying hello"); break;
     case "call_ended": if (live) stopLive(false); break;
     case "call_waiting": status("Waiting for a free line…"); break;
@@ -404,7 +408,7 @@ function handle(m) {
     case "play": playClip(m.src); break;
     case "tags": onTags(m); break;
     case "guard": onGuard(m); break;
-    case "adapter": onAdapter(m); break;
+    case "scam_score": onScore(m); break;
     case "voice_tone": tone = m; break;
     case "live_agent_partial": onLulu(m.text, false); break;
     case "live_agent_text": onLulu(m.text, true); break;
@@ -510,7 +514,7 @@ function onGuard(m) {
   if (m.route !== was) feed({normal: "Back to normal", restrict: "Payments turned off: possible scam", protect: "Payments turned off: likely scam", care: "Care first: a person is offered"}[m.route] || m.route, m.route === "normal" ? "" : "bad");
   paintStatus();
 }
-function onAdapter(m) { $("learned").textContent = `${Number(m.out?.scam || 0).toFixed(2)} so far. It only adds weight once the caller describes a scam.`; }
+function onScore(m) { $("learned").textContent = `${m.scam.toFixed(2)} now. Payments stop at ${m.threshold.toFixed(2)}.`; }
 function paintMasks() {
   const count = {}; for (const kind of masks) { const k = MASK_NAMES[kind] || kind || "Other"; count[k] = (count[k] || 0) + 1; }
   $("masked").innerHTML = Object.keys(count).length ? Object.entries(count).map(([k, n]) => `<span>${esc(k)}${n > 1 ? ` <b>×${n}</b>` : ""}</span>`).join("") : `<span class="none">Nothing yet</span>`;
@@ -551,7 +555,7 @@ $("approveYes").onclick = () => { send({type: "approval", id: pending, approve: 
 $("approveNo").onclick = () => { send({type: "approval", id: pending, approve: false}); $("approve").hidden = true; };
 function onApprovalResult(m) {
   $("approve").hidden = true;
-  const [text, cls] = {done: ["Approved on the customer’s phone", "ok"], declined: ["Declined on the customer’s phone", "bad"], paused: ["Payment stopped: the caller described a scam", "bad"]}[m.status] || ["This approval has expired", "bad"];
+  const [text, cls] = {done: ["Approved on the customer’s phone", "ok"], declined: ["Declined on the customer’s phone", "bad"], paused: ["Stopped: this call shows signs of a scam", "bad"]}[m.status] || ["This approval has expired", "bad"];
   note(`<span class="${cls}">${text}</span>`); feed(text, cls === "bad" ? "bad" : "");
   if (m.account) { account = {...account, ...m.account}; paintAccount(); }
 }
@@ -559,10 +563,16 @@ function note(html) {
   const el = document.createElement("div"); el.className = "note"; el.innerHTML = html;
   const box = $("tText"); box.insertBefore(el, openEl || box.querySelector(".end")); box.scrollTop = 1e9;
 }
+// each saved decision: what happened, why, and the score it went by
+function whyHtml(rows, open) {
+  if (!rows.length) return "";
+  return `<details class="log"${open ? " open" : ""}><summary>Why each answer was given</summary><ol>${rows.map(d =>
+    `<li class="${d.outcome}"><b>${esc(d.what)}</b><span>${esc(d.why)}</span><small>Turn ${d.turn} · rule ${esc(d.rule)} · score ${esc(d.score)}</small></li>`).join("")}</ol></details>`;
+}
 function onOutcome(m) {  // read from what happened, when the call ends and after a late approval
   const old = $("tText").querySelector(".end"); if (m.update && !old) return;
   const el = document.createElement("div"); el.className = `end ${m.state}`;
-  el.innerHTML = `<div class="label">Call ended</div><h3>${esc(m.who)}</h3><ul>${m.items.map(i => `<li class="${i.state}"><i></i>${esc(i.text)}</li>`).join("")}</ul>`;
+  el.innerHTML = `<div class="label">Call ended</div><h3>${esc(m.who)}</h3><ul>${m.items.map(i => `<li class="${i.state}"><i></i>${esc(i.text)}</li>`).join("")}</ul>${whyHtml(m.decisions || [], old?.querySelector("details")?.open)}`;
   old ? old.replaceWith(el) : $("tText").append(el);
   $("tText").scrollTop = 1e9; cancelAnimationFrame(rafId); status("Call ended");
 }
@@ -583,7 +593,7 @@ function reset() {
   account = {balance: 40250, card_status: "active", locked: false}; openEl = luluEl = null; pending = null;
   $("tText").innerHTML = ""; $("approve").hidden = true; $("tTimer").textContent = "0:00"; warn(""); cancelAnimationFrame(rafId);
   $("feed").innerHTML = `<li class="none">Nothing yet.</li>`; $("cloud").className = "cloud empty"; $("cloud").textContent = "Nothing yet.";
-  $("speed").textContent = "Measured during the call."; $("learned").textContent = "Waiting for the first word.";
+  $("speed").textContent = "Measured during the call."; $("learned").textContent = arcModel.scores === false ? "This Arc model has no scam score. Rules decide alone." : "Waiting for the first word.";
   paintMasks(); paintStatus(); resetBank();
 }
 function openCall(who, face) { $("pick").hidden = true; $("call").hidden = false; $("tWho").textContent = who; $("face").textContent = face; }

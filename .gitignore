@@ -83,3 +83,6 @@ evals/release/test-runs/
 evals/turn-completion/test-runs/
 evals/llm-with-backend/test-runs/
 evals/rcs/test-runs/
+
+# Saved decision records of the bank demo
+examples/whissle/fintech-scam-guard/decisions/

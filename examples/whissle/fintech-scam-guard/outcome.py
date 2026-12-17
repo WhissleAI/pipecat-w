@@ -1,6 +1,7 @@
 """How a call ended, read from what really happened on it: for the card the page shows last."""
 
 from agent import VERIFIED_ONLY, AgentSession
+from decision_log import rows
 
 DONE = {
     "freeze_card": "Card frozen",
@@ -62,4 +63,5 @@ def outcome(agent: AgentSession) -> dict:
         "state": state,
         "scam": agent.risk()["elevated"],
         "items": items,
+        "decisions": rows(agent.record.records) if agent.record else [],
     }
